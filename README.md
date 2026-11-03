@@ -21,7 +21,7 @@ geumsul/
 │   ├── src/             # ingestion / features / models / rules / inference
 │   ├── api/             # 모델 서빙용 API
 │   └── models/          # 학습된 모델 아티팩트
-├── server/             # 공통 백엔드 API (필요 시)
+├── server/             # 백엔드 API (FastAPI) → server/README.md 참고
 ├── docs/               # API 스펙, DB 스키마, 아키텍처, 회의록
 └── infra/              # 배포/인프라 (Docker, CI/CD 등)
 ```
@@ -37,3 +37,24 @@ geumsul/
 - 기상청 API
 - KAMIS 식자재 가격 API
 - 자체 설계 시뮬레이션 데이터 (판매/재고)
+
+## 개발 규칙
+
+### 브랜치
+- `main` : 배포/발표용, 직접 push 금지 (PR로만 병합)
+- `develop` : 개발 통합 브랜치
+- `feat/<기능명>` : 기능 개발 (예: `feat/order-api`), `develop`에서 분기 → PR
+
+### 커밋 메시지
+| 타입 | 용도 |
+|---|---|
+| `feat:` | 새 기능 |
+| `fix:` | 버그 수정 |
+| `docs:` | 문서 |
+| `refactor:` | 리팩터링 |
+| `test:` | 테스트 |
+| `chore:` | 설정, 빌드, 기타 |
+
+### 주의
+- `.env`, `.venv/`, `.idea/`, `*.db` 는 절대 커밋하지 않기 (.gitignore 처리됨)
+- Python 버전: **3.12 이상** 통일

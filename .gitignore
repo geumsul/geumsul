@@ -27,3 +27,10 @@ ai-module/data/processed/*
 
 # OS
 .DS_Store
+
+# Server (FastAPI)
+*.db
+*.sqlite3
+.pytest_cache/
+.coverage
+htmlcov/

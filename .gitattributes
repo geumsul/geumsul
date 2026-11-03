@@ -1,0 +1,7 @@
+# 윈도우/맥 혼용 시 줄바꿈(CRLF/LF) 때문에 파일 전체가 변경으로 뜨는 문제 방지
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
+*.pkl binary
+*.h5 binary
