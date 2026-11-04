@@ -6,8 +6,9 @@ uvicorn[standard]>=0.30
 pydantic-settings>=2.4
 email-validator>=2.2
 
-# ---- Database ----
+# ---- DB ----
 sqlalchemy>=2.0
+alembic>=1.13              # DB schema migration
 psycopg[binary]>=3.2      # PostgreSQL (Supabase) driver
 
 # ---- Auth ----
