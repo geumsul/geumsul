@@ -1,33 +1,22 @@
 """FastAPI 앱 진입점.
 
 실행 (server 폴더에서):
+    alembic upgrade head          # DB 테이블 최신화 (처음 1번 + 마이그레이션 추가될 때마다)
     uvicorn app.main:app --reload
 문서: http://127.0.0.1:8000/docs
 """
-from contextlib import asynccontextmanager
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_router
 from app.core.config import settings
-from app.db.base import Base
-from app.db.session import engine
 
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    # 개발 초기용: 서버 시작 시 테이블 자동 생성.
-    # 스키마가 자주 바뀌기 시작하면 Alembic 마이그레이션으로 교체할 것.
-    Base.metadata.create_all(bind=engine)
-    yield
-
+# 테이블 생성/변경은 Alembic 으로만 한다. (create_all 사용 안 함)
 
 app = FastAPI(
     title=settings.APP_NAME,
     version="0.1.0",
     debug=settings.DEBUG,
-    lifespan=lifespan,
 )
 
 app.add_middleware(
