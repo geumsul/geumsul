@@ -33,3 +33,5 @@ app.include_router(api_router, prefix="/api/v1")
 @app.get("/", tags=["root"])
 def root():
     return {"message": "Geumsul API is running", "docs": "/docs"}
+from app.core.config import settings
+print("현재 연결된 DB 주소는: ", settings.DATABASE_URL)
