@@ -50,3 +50,8 @@ class DummyDraftResult(BaseModel):
     message: str
     draft_id: int
     item_id: int
+
+
+class DraftApproveResponse(OrderDraftResponse):
+    """승인 결과 = 초안 + 자동 생성된 발주 id"""
+    order_id: int

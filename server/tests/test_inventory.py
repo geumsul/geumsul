@@ -163,18 +163,18 @@ def test_logs_limit(client):
     assert client.get("/api/v1/inventory/logs?limit=0", headers=headers).status_code == 422
 
 
-# ---------- 발주 입고 → 재고 반영 (2-7 에서 발주 API 정리 시 같이 갱신 예정) ----------
+# ---------- 발주 입고 → 재고 반영 ----------
 
 def test_order_receive_reflects_inventory(client):
     headers = owner_with_store(client)
     pid = create_product(client, headers)
-    store_id = client.get("/api/v1/stores/me", headers=headers).json()["id"]
 
     draft_id = client.post("/api/v1/order-drafts/dummy", headers=headers).json()["draft_id"]
-    assert client.post(f"/api/v1/order-drafts/{draft_id}/approve", headers=headers).status_code == 200
-    order_id = client.post(f"/api/v1/orders/from-draft/{draft_id}?store_id={store_id}").json()["id"]
+    res = client.post(f"/api/v1/order-drafts/{draft_id}/approve", headers=headers)
+    assert res.status_code == 200
+    order_id = res.json()["order_id"]
 
-    res = client.post(f"/api/v1/orders/{order_id}/receive?store_id={store_id}")
+    res = client.post(f"/api/v1/orders/{order_id}/receive", headers=headers)
     assert res.status_code == 200 and res.json()["status"] == "DELIVERED"
 
     assert stock_of(client, headers, pid)["quantity"] == 10  # dummy 초안 추천 수량
@@ -182,7 +182,7 @@ def test_order_receive_reflects_inventory(client):
     assert logs[0]["notes"] == f"발주번호 #{order_id} 자동 입고"
 
     # 두 번 입고 처리 불가
-    assert client.post(f"/api/v1/orders/{order_id}/receive?store_id={store_id}").status_code == 400
+    assert client.post(f"/api/v1/orders/{order_id}/receive", headers=headers).status_code == 400
 
 
 # ---------- 인증 ----------

@@ -1,22 +1,26 @@
-from pydantic import BaseModel
-from typing import List
 from datetime import datetime
+from typing import List, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict
+
+OrderStatus = Literal["ORDERED", "DELIVERED"]
+
 
 class OrderItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     order_id: int
     product_id: int
     quantity: int
 
-    class Config:
-        from_attributes = True
 
 class OrderResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     store_id: int
-    status: str
+    draft_id: Optional[int] = None   # 이 발주를 만든 초안
+    status: str                      # ORDERED(발주완료) / DELIVERED(입고완료)
     created_at: datetime
     items: List[OrderItemResponse] = []
-
-    class Config:
-        from_attributes = True
