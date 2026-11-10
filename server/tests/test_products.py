@@ -1,6 +1,13 @@
 from tests.utils import auth_headers, owner_with_store
 
 PRODUCT = {"name": "양파", "unit": "kg", "safety_stock": 5, "lead_time": 2, "expiration_date": 14}
+SUPPLIER = {"name": "성남청과", "order_deadline": "14:00", "min_order_quantity": 1}
+
+
+def create_supplier(client, headers, name="성남청과") -> int:
+    res = client.post("/api/v1/suppliers/", json={**SUPPLIER, "name": name}, headers=headers)
+    assert res.status_code == 201, res.text
+    return res.json()["id"]
 
 
 def test_create_product_uses_my_store(client):
@@ -61,3 +68,59 @@ def test_update_and_delete_product(client):
 
 def test_products_require_token(client):
     assert client.get("/api/v1/products/").status_code == 401
+
+
+# ---------- 2-2: 거래처 연결 검증 ----------
+
+def test_create_product_with_my_supplier(client):
+    headers = owner_with_store(client)
+    supplier_id = create_supplier(client, headers)
+
+    res = client.post("/api/v1/products/", json={**PRODUCT, "supplier_id": supplier_id}, headers=headers)
+    assert res.status_code == 201
+    assert res.json()["supplier_id"] == supplier_id
+
+
+def test_create_product_with_nonexistent_supplier(client):
+    headers = owner_with_store(client)
+    res = client.post("/api/v1/products/", json={**PRODUCT, "supplier_id": 9999}, headers=headers)
+    assert res.status_code == 400
+
+
+def test_create_product_with_other_store_supplier(client):
+    a = owner_with_store(client, email="a@geumsul.com")
+    b = owner_with_store(client, email="b@geumsul.com")
+    b_supplier_id = create_supplier(client, b, name="B매장 거래처")
+
+    res = client.post("/api/v1/products/", json={**PRODUCT, "supplier_id": b_supplier_id}, headers=a)
+    assert res.status_code == 400
+
+
+def test_update_product_supplier_validation(client):
+    a = owner_with_store(client, email="a@geumsul.com")
+    b = owner_with_store(client, email="b@geumsul.com")
+    my_supplier_id = create_supplier(client, a)
+    b_supplier_id = create_supplier(client, b, name="B매장 거래처")
+    product_id = client.post("/api/v1/products/", json=PRODUCT, headers=a).json()["id"]
+
+    # 남의 매장 거래처로 변경 → 400, 기존 값 유지
+    res = client.put(f"/api/v1/products/{product_id}", json={"supplier_id": b_supplier_id}, headers=a)
+    assert res.status_code == 400
+    assert client.get(f"/api/v1/products/{product_id}", headers=a).json()["supplier_id"] is None
+
+    # 내 거래처로 변경 → 200
+    res = client.put(f"/api/v1/products/{product_id}", json={"supplier_id": my_supplier_id}, headers=a)
+    assert res.status_code == 200 and res.json()["supplier_id"] == my_supplier_id
+
+
+def test_update_product_unlink_supplier(client):
+    headers = owner_with_store(client)
+    supplier_id = create_supplier(client, headers)
+    product_id = client.post(
+        "/api/v1/products/", json={**PRODUCT, "supplier_id": supplier_id}, headers=headers
+    ).json()["id"]
+
+    # null 을 보내면 거래처 해제
+    res = client.put(f"/api/v1/products/{product_id}", json={"supplier_id": None}, headers=headers)
+    assert res.status_code == 200
+    assert res.json()["supplier_id"] is None
