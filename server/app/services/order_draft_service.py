@@ -2,6 +2,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.models.order_draft import OrderDraft, OrderDraftItem
+from app.models.order_draft_item_log import OrderDraftItemLog
 from app.models.product import Product
 from app.schemas.order_draft import OrderDraftItemUpdate
 
@@ -36,7 +37,12 @@ class OrderDraftService:
 
     @staticmethod
     def adjust_item_quantity(
-        db: Session, store_id: int, draft_id: int, item_id: int, data: OrderDraftItemUpdate
+        db: Session,
+        store_id: int,
+        draft_id: int,
+        item_id: int,
+        data: OrderDraftItemUpdate,
+        user_id: int | None = None,
     ) -> OrderDraftItem:
         # 1. 내 매장 초안인지, 아직 대기 중인지 확인
         draft = OrderDraftService.get_draft(db, store_id, draft_id)
@@ -51,10 +57,40 @@ class OrderDraftService:
         if not item:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="해당 초안에 그 품목이 없습니다.")
 
-        item.adjusted_quantity = data.adjusted_quantity
+        # 3. 수정 전 수량 (한 번도 안 고쳤으면 AI 추천 수량)
+        before = item.adjusted_quantity if item.adjusted_quantity is not None else item.suggested_quantity
+        after = data.adjusted_quantity
+
+        # 값이 그대로면 이력을 남기지 않는다 (학습 데이터에 의미 없는 줄이 쌓이지 않도록)
+        if before == after and item.adjusted_quantity is not None:
+            return item
+
+        item.adjusted_quantity = after
+
+        # 4. 수정 이력 저장 (피드백 학습용)
+        db.add(OrderDraftItemLog(
+            store_id=store_id,
+            draft_id=draft.id,
+            item_id=item.id,
+            product_id=item.product_id,
+            suggested_quantity=item.suggested_quantity,
+            before_quantity=before,
+            after_quantity=after,
+            changed_by=user_id,
+        ))
         db.commit()
         db.refresh(item)
         return item
+
+    @staticmethod
+    def get_item_logs(db: Session, store_id: int, draft_id: int) -> list[OrderDraftItemLog]:
+        draft = OrderDraftService.get_draft(db, store_id, draft_id)
+        return (
+            db.query(OrderDraftItemLog)
+            .filter(OrderDraftItemLog.draft_id == draft.id, OrderDraftItemLog.store_id == store_id)
+            .order_by(OrderDraftItemLog.id)
+            .all()
+        )
 
     @staticmethod
     def update_draft_status(db: Session, store_id: int, draft_id: int, new_status: str) -> OrderDraft:

@@ -3,10 +3,11 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Query
 
-from app.api.deps import CurrentStore, DbSession
+from app.api.deps import CurrentStore, CurrentUser, DbSession
 from app.schemas.order_draft import (
     DraftStatus,
     DummyDraftResult,
+    OrderDraftItemLogResponse,
     OrderDraftItemResponse,
     OrderDraftItemUpdate,
     OrderDraftResponse,
@@ -32,12 +33,23 @@ def get_order_draft(draft_id: int, store: CurrentStore, db: DbSession):
     return OrderDraftService.get_draft(db, store.id, draft_id)
 
 
+@router.get("/{draft_id}/history", response_model=List[OrderDraftItemLogResponse])
+def get_order_draft_history(draft_id: int, store: CurrentStore, db: DbSession):
+    """초안의 수량 수정 이력 (오래된 순). AI 추천 → 사장님 수정 값을 확인할 수 있다."""
+    return OrderDraftService.get_item_logs(db, store.id, draft_id)
+
+
 @router.patch("/{draft_id}/items/{item_id}", response_model=OrderDraftItemResponse)
 def adjust_draft_item(
-    draft_id: int, item_id: int, data: OrderDraftItemUpdate, store: CurrentStore, db: DbSession
+    draft_id: int,
+    item_id: int,
+    data: OrderDraftItemUpdate,
+    store: CurrentStore,
+    user: CurrentUser,
+    db: DbSession,
 ):
-    """초안 품목 수량 수정 (대기 중인 초안만 가능)."""
-    return OrderDraftService.adjust_item_quantity(db, store.id, draft_id, item_id, data)
+    """초안 품목 수량 수정 (대기 중인 초안만 가능). 수정할 때마다 이력이 저장된다."""
+    return OrderDraftService.adjust_item_quantity(db, store.id, draft_id, item_id, data, user.id)
 
 
 @router.post("/{draft_id}/approve", response_model=OrderDraftResponse)
