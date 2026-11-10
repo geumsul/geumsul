@@ -170,8 +170,8 @@ def test_order_receive_reflects_inventory(client):
     pid = create_product(client, headers)
     store_id = client.get("/api/v1/stores/me", headers=headers).json()["id"]
 
-    draft_id = client.post(f"/api/v1/order-drafts/dummy?store_id={store_id}").json()["draft_id"]
-    assert client.post(f"/api/v1/order-drafts/{draft_id}/approve?store_id={store_id}").status_code == 200
+    draft_id = client.post("/api/v1/order-drafts/dummy", headers=headers).json()["draft_id"]
+    assert client.post(f"/api/v1/order-drafts/{draft_id}/approve", headers=headers).status_code == 200
     order_id = client.post(f"/api/v1/orders/from-draft/{draft_id}?store_id={store_id}").json()["id"]
 
     res = client.post(f"/api/v1/orders/{order_id}/receive?store_id={store_id}")

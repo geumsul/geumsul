@@ -1,39 +1,91 @@
+from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
-from fastapi import HTTPException
+
 from app.models.order_draft import OrderDraft, OrderDraftItem
+from app.models.product import Product
 from app.schemas.order_draft import OrderDraftItemUpdate
+
 
 class OrderDraftService:
     @staticmethod
-    def get_drafts(db: Session, store_id: int):
-        return db.query(OrderDraft).filter(OrderDraft.store_id == store_id).order_by(OrderDraft.created_at.desc()).all()
+    def get_drafts(db: Session, store_id: int, draft_status: str | None = None) -> list[OrderDraft]:
+        query = db.query(OrderDraft).filter(OrderDraft.store_id == store_id)
+        if draft_status:
+            query = query.filter(OrderDraft.status == draft_status)
+        return query.order_by(OrderDraft.created_at.desc(), OrderDraft.id.desc()).all()
 
     @staticmethod
-    def get_draft(db: Session, draft_id: int, store_id: int):
-        draft = db.query(OrderDraft).filter(OrderDraft.id == draft_id, OrderDraft.store_id == store_id).first()
+    def get_draft(db: Session, store_id: int, draft_id: int) -> OrderDraft:
+        # 다른 매장의 초안은 "없는 것"으로 취급 → 404
+        draft = (
+            db.query(OrderDraft)
+            .filter(OrderDraft.id == draft_id, OrderDraft.store_id == store_id)
+            .first()
+        )
         if not draft:
-            raise HTTPException(status_code=404, detail="발주 초안을 찾을 수 없습니다.")
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="발주 초안을 찾을 수 없습니다.")
         return draft
 
     @staticmethod
-    def adjust_item_quantity(db: Session, item_id: int, item_update: OrderDraftItemUpdate):
-        item = db.query(OrderDraftItem).filter(OrderDraftItem.id == item_id).first()
+    def _ensure_pending(draft: OrderDraft) -> None:
+        if draft.status != "PENDING":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"이미 {draft.status} 처리된 초안입니다.",
+            )
+
+    @staticmethod
+    def adjust_item_quantity(
+        db: Session, store_id: int, draft_id: int, item_id: int, data: OrderDraftItemUpdate
+    ) -> OrderDraftItem:
+        # 1. 내 매장 초안인지, 아직 대기 중인지 확인
+        draft = OrderDraftService.get_draft(db, store_id, draft_id)
+        OrderDraftService._ensure_pending(draft)
+
+        # 2. 그 초안에 속한 품목인지 확인 (다른 초안의 item_id 로 수정하는 것 방지)
+        item = (
+            db.query(OrderDraftItem)
+            .filter(OrderDraftItem.id == item_id, OrderDraftItem.draft_id == draft.id)
+            .first()
+        )
         if not item:
-            raise HTTPException(status_code=404, detail="해당 품목을 찾을 수 없습니다.")
-        
-        item.adjusted_quantity = item_update.adjusted_quantity
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="해당 초안에 그 품목이 없습니다.")
+
+        item.adjusted_quantity = data.adjusted_quantity
         db.commit()
         db.refresh(item)
         return item
 
     @staticmethod
-    def update_draft_status(db: Session, draft_id: int, store_id: int, status: str):
-        draft = OrderDraftService.get_draft(db, draft_id, store_id)
-        if draft.status != "PENDING":
-            raise HTTPException(status_code=400, detail=f"이미 {draft.status} 처리된 초안입니다.")
-            
-        draft.status = status
+    def update_draft_status(db: Session, store_id: int, draft_id: int, new_status: str) -> OrderDraft:
+        draft = OrderDraftService.get_draft(db, store_id, draft_id)
+        OrderDraftService._ensure_pending(draft)
+
+        draft.status = new_status
         db.commit()
         db.refresh(draft)
-        # TODO: APPROVED인 경우, 여기서 실제 발주(Order) 테이블로 데이터를 넘기는 로직이 추가될 예정입니다.
+        # TODO(2-7): APPROVED 인 경우 실제 발주(Order) 자동 생성
         return draft
+
+    @staticmethod
+    def create_dummy_draft(db: Session, store_id: int) -> dict:
+        """[테스트용] AI(승범 담당)가 초안을 만들었다고 가정하고 품목 1개짜리 초안을 만든다."""
+        product = (
+            db.query(Product).filter(Product.store_id == store_id).order_by(Product.id).first()
+        )
+        if not product:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="매장에 등록된 품목이 없습니다.")
+
+        draft = OrderDraft(store_id=store_id, status="PENDING")
+        db.add(draft)
+        db.flush()
+
+        item = OrderDraftItem(
+            draft_id=draft.id,
+            product_id=product.id,
+            suggested_quantity=10,
+            predict_reason="내일 기온 하락으로 국물류 재료 수요 증가 예상",
+        )
+        db.add(item)
+        db.commit()
+        return {"message": "테스트용 발주 초안이 생성되었습니다!", "draft_id": draft.id, "item_id": item.id}
