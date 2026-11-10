@@ -1,28 +1,30 @@
-from pydantic import BaseModel
+from datetime import datetime
 from typing import Optional
 
-# 공통 속성
+from pydantic import BaseModel, ConfigDict, Field
+
+
 class StoreBase(BaseModel):
-    name: str
-    business_type: Optional[str] = None
-    address: Optional[str] = None
-    operating_days: Optional[str] = None
+    name: str = Field(min_length=1, max_length=100)
+    business_type: Optional[str] = Field(default=None, max_length=50)
+    address: Optional[str] = Field(default=None, max_length=255)
+    operating_days: Optional[str] = Field(default=None, max_length=50)
 
-# 생성할 때 받는 데이터
+
 class StoreCreate(StoreBase):
-    owner_id: Optional[int] = None # 임시로 직접 입력받음 (추후 토큰에서 추출)
+    """owner_id 는 받지 않는다. 로그인한 사장님(토큰)으로 자동 연결."""
 
-# 수정할 때 받는 데이터
+
 class StoreUpdate(BaseModel):
-    name: Optional[str] = None
-    business_type: Optional[str] = None
-    address: Optional[str] = None
-    operating_days: Optional[str] = None
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    business_type: Optional[str] = Field(default=None, max_length=50)
+    address: Optional[str] = Field(default=None, max_length=255)
+    operating_days: Optional[str] = Field(default=None, max_length=50)
 
-# 응답으로 내보낼 데이터 (response_model 적용용)
+
 class StoreResponse(StoreBase):
-    id: int
-    owner_id: Optional[int] = None
+    model_config = ConfigDict(from_attributes=True)
 
-    class Config:
-        from_attributes = True
+    id: int
+    owner_id: int
+    created_at: datetime

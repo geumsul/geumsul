@@ -9,7 +9,8 @@ from sqlalchemy import create_engine, pool
 
 from alembic import context
 from app.core.config import settings
-from app.db.base import Base  # 모든 모델이 여기서 import 되어 metadata 에 등록됨
+from app.db.base import Base
+import app.models  # noqa: F401  ← 모든 모델을 metadata 에 등록 (빠지면 autogenerate 가 테이블을 drop 함!)
 
 config = context.config
 
@@ -42,6 +43,7 @@ def run_migrations_online() -> None:
             connection=connection,
             target_metadata=target_metadata,
             compare_type=True,  # 컬럼 타입 변경도 감지
+            render_as_batch=connection.dialect.name == "sqlite",  # SQLite 에서 컬럼 변경 지원
         )
         with context.begin_transaction():
             context.run_migrations()

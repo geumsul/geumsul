@@ -1,30 +1,36 @@
-from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+"""품목 API — 로그인한 사장님 매장의 품목만 다룬다."""
 from typing import List
-from app.db.session import get_db
-from app.schemas.product import ProductCreate, ProductUpdate, ProductResponse
+
+from fastapi import APIRouter, status
+
+from app.api.deps import CurrentStore, DbSession
+from app.schemas.product import ProductCreate, ProductResponse, ProductUpdate
 from app.services.product_service import ProductService
 
 router = APIRouter()
 
-@router.post("/", response_model=ProductResponse)
-def create_product(product: ProductCreate, db: Session = Depends(get_db)):
-    return ProductService.create_product(db, product)
 
-# 쿼리 파라미터로 store_id를 받아 해당 매장의 품목만 조회
+@router.post("/", response_model=ProductResponse, status_code=status.HTTP_201_CREATED)
+def create_product(data: ProductCreate, store: CurrentStore, db: DbSession):
+    return ProductService.create_product(db, store.id, data)
+
+
 @router.get("/", response_model=List[ProductResponse])
-def get_products(store_id: int, db: Session = Depends(get_db)):
-    return ProductService.get_products(db, store_id)
+def get_products(store: CurrentStore, db: DbSession):
+    return ProductService.get_products(db, store.id)
+
 
 @router.get("/{product_id}", response_model=ProductResponse)
-def get_product(product_id: int, db: Session = Depends(get_db)):
-    return ProductService.get_product(db, product_id)
+def get_product(product_id: int, store: CurrentStore, db: DbSession):
+    return ProductService.get_product(db, store.id, product_id)
+
 
 @router.put("/{product_id}", response_model=ProductResponse)
-def update_product(product_id: int, product: ProductUpdate, db: Session = Depends(get_db)):
-    return ProductService.update_product(db, product_id, product)
+def update_product(product_id: int, data: ProductUpdate, store: CurrentStore, db: DbSession):
+    return ProductService.update_product(db, store.id, product_id, data)
+
 
 @router.delete("/{product_id}")
-def delete_product(product_id: int, db: Session = Depends(get_db)):
-    ProductService.delete_product(db, product_id)
+def delete_product(product_id: int, store: CurrentStore, db: DbSession):
+    ProductService.delete_product(db, store.id, product_id)
     return {"message": "품목이 성공적으로 삭제되었습니다."}
