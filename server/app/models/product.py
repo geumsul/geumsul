@@ -1,11 +1,15 @@
-from sqlalchemy import Column, Integer, String
-from app.db.base import Base  # 팀의 기본 Base 클래스 임포트
+from sqlalchemy import Column, Integer, String, ForeignKey
+from app.db.base import Base
 
 class Product(Base):
     __tablename__ = "products"
     
     id = Column(Integer, primary_key=True, index=True)
-    name = Column(String, index=True)
-    category = Column(String)
-    price = Column(Integer)
-    current_stock = Column(Integer)
+    store_id = Column(Integer, index=True, nullable=False)    # 어느 매장의 품목인지 (필수)
+    supplier_id = Column(Integer, nullable=True)              # 어느 거래처에서 오는지
+    
+    name = Column(String, index=True, nullable=False)         # 품목명
+    unit = Column(String, nullable=True)                      # 단위 (예: kg, box, ea)
+    safety_stock = Column(Integer, default=0)                 # 안전재고
+    lead_time = Column(Integer, default=1)                    # 리드타임(발주 후 도착까지 걸리는 일수)
+    expiration_date = Column(Integer, nullable=True)          # 유통기한(소비기한) - 일수 기준

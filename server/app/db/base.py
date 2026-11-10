@@ -1,13 +1,15 @@
-"""모든 ORM 모델의 부모 클래스.
+from sqlalchemy.orm import declarative_base
 
-새 모델을 만들면 아래 import 목록에 추가해야 create_all 이 테이블을 만든다.
-"""
-from sqlalchemy.orm import DeclarativeBase
+Base = declarative_base()
 
+# 기존에 있던 모델들
+from app.models.product import Product
+from app.models.store import Store
+from app.models.supplier import Supplier
 
-class Base(DeclarativeBase):
-    pass
-
-
-# --- 모델 등록 (순환 import 방지를 위해 파일 맨 아래에 둔다) ---
-from app.models import user  # noqa: E402,F401
+# 👇 새로 추가된 재고 관련 모델
+from app.models.inventory import Inventory, InventoryLog
+from app.models.sale import Sale  # 맨 아랫줄에 추가
+from app.models.order_draft import OrderDraft, OrderDraftItem # 아랫줄에 추가
+from app.models.order import Order, OrderItem
+from app.models.alert import Alert  # 맨 아랫줄 추가
