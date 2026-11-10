@@ -149,3 +149,65 @@ def test_order_drafts_require_token(client):
 def test_order_drafts_without_store(client):
     headers = auth_headers(client)
     assert client.get("/api/v1/order-drafts/", headers=headers).status_code == 404
+
+
+# ---------- 2-6: 수정 이력 (피드백 학습용) ----------
+
+def history(client, headers, draft_id):
+    return client.get(f"/api/v1/order-drafts/{draft_id}/history", headers=headers)
+
+
+def test_adjust_creates_history(client):
+    headers = owner_with_store(client)
+    me = client.get("/api/v1/users/me", headers=headers).json()
+    draft_id, item_id = setup_draft(client, headers)
+
+    patch_item(client, headers, draft_id, item_id, 7)    # 10(AI) → 7
+    patch_item(client, headers, draft_id, item_id, 12)   # 7 → 12
+
+    logs = history(client, headers, draft_id).json()
+    assert [(l["suggested_quantity"], l["before_quantity"], l["after_quantity"]) for l in logs] == [
+        (10, 10, 7),
+        (10, 7, 12),
+    ]
+    assert all(l["changed_by"] == me["id"] for l in logs)
+    assert all(l["item_id"] == item_id for l in logs)
+
+
+def test_same_value_is_not_logged_twice(client):
+    headers = owner_with_store(client)
+    draft_id, item_id = setup_draft(client, headers)
+
+    patch_item(client, headers, draft_id, item_id, 7)
+    patch_item(client, headers, draft_id, item_id, 7)   # 같은 값 다시 저장
+
+    assert len(history(client, headers, draft_id).json()) == 1
+
+
+def test_confirming_ai_value_is_logged(client):
+    """AI 추천 수량 그대로 '확정'한 것도 피드백이므로 첫 번째는 기록한다."""
+    headers = owner_with_store(client)
+    draft_id, item_id = setup_draft(client, headers)
+
+    patch_item(client, headers, draft_id, item_id, 10)  # 추천 10 → 10 (그대로 확정)
+    logs = history(client, headers, draft_id).json()
+    assert len(logs) == 1 and logs[0]["before_quantity"] == 10 and logs[0]["after_quantity"] == 10
+
+
+def test_failed_adjust_is_not_logged(client):
+    headers = owner_with_store(client)
+    draft_id, item_id = setup_draft(client, headers)
+    client.post(f"/api/v1/order-drafts/{draft_id}/approve", headers=headers)
+
+    assert patch_item(client, headers, draft_id, item_id, 5).status_code == 400
+    assert history(client, headers, draft_id).json() == []
+
+
+def test_history_only_my_store(client):
+    a = owner_with_store(client, email="a@geumsul.com")
+    b = owner_with_store(client, email="b@geumsul.com")
+    draft_id, item_id = setup_draft(client, a)
+    patch_item(client, a, draft_id, item_id, 3)
+
+    assert history(client, b, draft_id).status_code == 404
+    assert len(history(client, a, draft_id).json()) == 1

@@ -12,6 +12,7 @@ from app.models.product import Product
 from app.models.inventory import Inventory, InventoryLog
 from app.models.sale import Sale
 from app.models.order_draft import OrderDraft, OrderDraftItem
+from app.models.order_draft_item_log import OrderDraftItemLog
 from app.models.order import Order, OrderItem
 from app.models.alert import Alert
 
@@ -26,6 +27,7 @@ __all__ = [
     "Sale",
     "OrderDraft",
     "OrderDraftItem",
+    "OrderDraftItemLog",
     "Order",
     "OrderItem",
     "Alert",
