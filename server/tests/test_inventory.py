@@ -1,0 +1,198 @@
+from tests.utils import auth_headers, owner_with_store
+
+
+def create_product(client, headers, name="양파", safety_stock=5) -> int:
+    res = client.post("/api/v1/products/", json={"name": name, "unit": "kg", "safety_stock": safety_stock}, headers=headers)
+    assert res.status_code == 201, res.text
+    return res.json()["id"]
+
+
+def receive(client, headers, product_id, amount, notes=None):
+    body = {"product_id": product_id, "amount": amount}
+    if notes is not None:
+        body["notes"] = notes
+    return client.post("/api/v1/inventory/receive", json=body, headers=headers)
+
+
+def adjust(client, headers, product_id, amount, change_type="ADJUST"):
+    return client.post(
+        "/api/v1/inventory/adjust",
+        json={"product_id": product_id, "amount": amount, "change_type": change_type},
+        headers=headers,
+    )
+
+
+def stock_of(client, headers, product_id) -> dict:
+    items = client.get("/api/v1/inventory/", headers=headers).json()
+    return next(i for i in items if i["product_id"] == product_id)
+
+
+# ---------- 재고 현황 ----------
+
+def test_unreceived_product_is_listed_as_zero(client):
+    """한 번도 입고 안 된 품목도 목록에 나오고 부족으로 표시된다."""
+    headers = owner_with_store(client)
+    pid = create_product(client, headers, safety_stock=5)
+
+    item = stock_of(client, headers, pid)
+    assert item["quantity"] == 0
+    assert item["is_low_stock"] is True
+    assert item["last_updated"] is None
+    assert item["product_name"] == "양파" and item["unit"] == "kg"
+
+
+def test_low_only_filter(client):
+    headers = owner_with_store(client)
+    onion = create_product(client, headers, name="양파", safety_stock=5)
+    leek = create_product(client, headers, name="대파", safety_stock=5)
+    receive(client, headers, onion, 20)  # 양파는 충분, 대파는 0
+
+    low = client.get("/api/v1/inventory/?low_only=true", headers=headers).json()
+    assert [i["product_id"] for i in low] == [leek]
+
+
+def test_inventory_only_my_store(client):
+    a = owner_with_store(client, email="a@geumsul.com")
+    b = owner_with_store(client, email="b@geumsul.com")
+    create_product(client, a, name="A양파")
+    create_product(client, b, name="B대파")
+
+    names = [i["product_name"] for i in client.get("/api/v1/inventory/", headers=a).json()]
+    assert names == ["A양파"]
+
+
+# ---------- 입고 ----------
+
+def test_receive_increases_quantity_and_logs(client):
+    headers = owner_with_store(client)
+    pid = create_product(client, headers)
+
+    res = receive(client, headers, pid, 10)
+    assert res.status_code == 200
+    assert res.json()["current_quantity"] == 10
+    receive(client, headers, pid, 5)
+
+    item = stock_of(client, headers, pid)
+    assert item["quantity"] == 15 and item["is_low_stock"] is False
+
+    logs = client.get(f"/api/v1/inventory/logs?product_id={pid}", headers=headers).json()
+    assert [(l["change_type"], l["amount"], l["after_quantity"]) for l in logs] == [
+        ("RECEIVE", 5, 15),   # 최신순
+        ("RECEIVE", 10, 10),
+    ]
+
+
+def test_receive_zero_or_negative_rejected(client):
+    headers = owner_with_store(client)
+    pid = create_product(client, headers)
+    assert receive(client, headers, pid, 0).status_code == 422
+    assert receive(client, headers, pid, -5).status_code == 422
+
+
+def test_receive_other_store_product(client):
+    a = owner_with_store(client, email="a@geumsul.com")
+    b = owner_with_store(client, email="b@geumsul.com")
+    b_pid = create_product(client, b)
+
+    assert receive(client, a, b_pid, 10).status_code == 404
+    assert stock_of(client, b, b_pid)["quantity"] == 0
+
+
+# ---------- 실사 조정 / 폐기 ----------
+
+def test_adjust_plus_and_minus(client):
+    headers = owner_with_store(client)
+    pid = create_product(client, headers)
+    receive(client, headers, pid, 10)
+
+    assert adjust(client, headers, pid, 2).json()["current_quantity"] == 12
+    assert adjust(client, headers, pid, -4).json()["current_quantity"] == 8
+
+
+def test_discard_must_be_negative(client):
+    headers = owner_with_store(client)
+    pid = create_product(client, headers)
+    receive(client, headers, pid, 10)
+
+    assert adjust(client, headers, pid, 3, change_type="DISCARD").status_code == 422
+    res = adjust(client, headers, pid, -3, change_type="DISCARD")
+    assert res.status_code == 200 and res.json()["current_quantity"] == 7
+
+
+def test_adjust_invalid_input(client):
+    headers = owner_with_store(client)
+    pid = create_product(client, headers)
+    assert adjust(client, headers, pid, 0).status_code == 422                      # 0 변동
+    assert adjust(client, headers, pid, -1, change_type="RECEIVE").status_code == 422  # 허용 안 된 유형
+    assert adjust(client, headers, pid, -1, change_type="LOST").status_code == 422
+
+
+def test_cannot_go_below_zero(client):
+    headers = owner_with_store(client)
+    pid = create_product(client, headers)
+    receive(client, headers, pid, 3)
+
+    res = adjust(client, headers, pid, -5, change_type="DISCARD")
+    assert res.status_code == 400
+    assert stock_of(client, headers, pid)["quantity"] == 3
+
+    # 실패한 변동은 이력에 남지 않는다
+    logs = client.get(f"/api/v1/inventory/logs?product_id={pid}", headers=headers).json()
+    assert len(logs) == 1
+
+
+# ---------- 이력 ----------
+
+def test_logs_only_my_store(client):
+    a = owner_with_store(client, email="a@geumsul.com")
+    b = owner_with_store(client, email="b@geumsul.com")
+    a_pid = create_product(client, a)
+    receive(client, a, a_pid, 10)
+
+    assert client.get("/api/v1/inventory/logs", headers=b).json() == []
+    assert len(client.get("/api/v1/inventory/logs", headers=a).json()) == 1
+
+
+def test_logs_limit(client):
+    headers = owner_with_store(client)
+    pid = create_product(client, headers)
+    for _ in range(5):
+        receive(client, headers, pid, 1)
+
+    assert len(client.get("/api/v1/inventory/logs?limit=3", headers=headers).json()) == 3
+    assert client.get("/api/v1/inventory/logs?limit=0", headers=headers).status_code == 422
+
+
+# ---------- 발주 입고 → 재고 반영 (2-7 에서 발주 API 정리 시 같이 갱신 예정) ----------
+
+def test_order_receive_reflects_inventory(client):
+    headers = owner_with_store(client)
+    pid = create_product(client, headers)
+    store_id = client.get("/api/v1/stores/me", headers=headers).json()["id"]
+
+    draft_id = client.post(f"/api/v1/order-drafts/dummy?store_id={store_id}").json()["draft_id"]
+    assert client.post(f"/api/v1/order-drafts/{draft_id}/approve?store_id={store_id}").status_code == 200
+    order_id = client.post(f"/api/v1/orders/from-draft/{draft_id}?store_id={store_id}").json()["id"]
+
+    res = client.post(f"/api/v1/orders/{order_id}/receive?store_id={store_id}")
+    assert res.status_code == 200 and res.json()["status"] == "DELIVERED"
+
+    assert stock_of(client, headers, pid)["quantity"] == 10  # dummy 초안 추천 수량
+    logs = client.get(f"/api/v1/inventory/logs?product_id={pid}", headers=headers).json()
+    assert logs[0]["notes"] == f"발주번호 #{order_id} 자동 입고"
+
+    # 두 번 입고 처리 불가
+    assert client.post(f"/api/v1/orders/{order_id}/receive?store_id={store_id}").status_code == 400
+
+
+# ---------- 인증 ----------
+
+def test_inventory_require_token(client):
+    assert client.get("/api/v1/inventory/").status_code == 401
+    assert client.get("/api/v1/inventory/logs").status_code == 401
+    assert client.post("/api/v1/inventory/receive", json={"product_id": 1, "amount": 1}).status_code == 401
+
+
+def test_inventory_without_store(client):
+    headers = auth_headers(client)
+    assert client.get("/api/v1/inventory/", headers=headers).status_code == 404
