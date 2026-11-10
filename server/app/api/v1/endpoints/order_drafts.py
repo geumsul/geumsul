@@ -5,6 +5,7 @@ from fastapi import APIRouter, Query
 
 from app.api.deps import CurrentStore, CurrentUser, DbSession
 from app.schemas.order_draft import (
+    DraftApproveResponse,
     DraftStatus,
     DummyDraftResult,
     OrderDraftItemLogResponse,
@@ -52,14 +53,20 @@ def adjust_draft_item(
     return OrderDraftService.adjust_item_quantity(db, store.id, draft_id, item_id, data, user.id)
 
 
-@router.post("/{draft_id}/approve", response_model=OrderDraftResponse)
+@router.post("/{draft_id}/approve", response_model=DraftApproveResponse)
 def approve_draft(draft_id: int, store: CurrentStore, db: DbSession):
-    return OrderDraftService.update_draft_status(db, store.id, draft_id, "APPROVED")
+    """초안 승인 → 실제 발주(Order)가 자동 생성되고 order_id 를 돌려준다.
+
+    수량은 사장님 수정값(없으면 AI 추천값)을 쓰고, 0개 품목은 발주에서 빠진다.
+    """
+    draft, order = OrderDraftService.approve_draft(db, store.id, draft_id)
+    return {**OrderDraftResponse.model_validate(draft).model_dump(), "order_id": order.id}
 
 
 @router.post("/{draft_id}/reject", response_model=OrderDraftResponse)
 def reject_draft(draft_id: int, store: CurrentStore, db: DbSession):
-    return OrderDraftService.update_draft_status(db, store.id, draft_id, "REJECTED")
+    """초안 반려 (발주는 생성되지 않음)."""
+    return OrderDraftService.reject_draft(db, store.id, draft_id)
 
 
 @router.post(

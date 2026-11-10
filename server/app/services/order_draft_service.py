@@ -1,10 +1,12 @@
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.models.order import Order
 from app.models.order_draft import OrderDraft, OrderDraftItem
 from app.models.order_draft_item_log import OrderDraftItemLog
 from app.models.product import Product
 from app.schemas.order_draft import OrderDraftItemUpdate
+from app.services.order_service import OrderService
 
 
 class OrderDraftService:
@@ -93,14 +95,26 @@ class OrderDraftService:
         )
 
     @staticmethod
-    def update_draft_status(db: Session, store_id: int, draft_id: int, new_status: str) -> OrderDraft:
+    def approve_draft(db: Session, store_id: int, draft_id: int) -> tuple[OrderDraft, Order]:
+        """초안 승인 + 실제 발주 자동 생성 (둘 다 성공해야 저장)."""
         draft = OrderDraftService.get_draft(db, store_id, draft_id)
         OrderDraftService._ensure_pending(draft)
 
-        draft.status = new_status
+        order = OrderService.create_order_from_draft(db, store_id, draft)  # 실패하면 여기서 400, 승인도 취소됨
+        draft.status = "APPROVED"
         db.commit()
         db.refresh(draft)
-        # TODO(2-7): APPROVED 인 경우 실제 발주(Order) 자동 생성
+        db.refresh(order)
+        return draft, order
+
+    @staticmethod
+    def reject_draft(db: Session, store_id: int, draft_id: int) -> OrderDraft:
+        draft = OrderDraftService.get_draft(db, store_id, draft_id)
+        OrderDraftService._ensure_pending(draft)
+
+        draft.status = "REJECTED"
+        db.commit()
+        db.refresh(draft)
         return draft
 
     @staticmethod
