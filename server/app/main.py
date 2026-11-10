@@ -12,6 +12,7 @@ from app.api.v1.router import api_router
 from app.core.config import settings
 
 # 테이블 생성/변경은 Alembic 으로만 한다. (create_all 사용 안 함)
+# ⚠️ settings.DATABASE_URL 을 print 하지 말 것 — DB 비밀번호가 로그에 그대로 찍힌다.
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -33,5 +34,3 @@ app.include_router(api_router, prefix="/api/v1")
 @app.get("/", tags=["root"])
 def root():
     return {"message": "Geumsul API is running", "docs": "/docs"}
-from app.core.config import settings
-print("현재 연결된 DB 주소는: ", settings.DATABASE_URL)
