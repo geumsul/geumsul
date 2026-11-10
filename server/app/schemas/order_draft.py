@@ -1,29 +1,37 @@
-from pydantic import BaseModel
-from typing import List, Optional
 from datetime import datetime
+from typing import List, Literal, Optional
 
-class OrderDraftItemBase(BaseModel):
-    product_id: int
-    suggested_quantity: int
-    adjusted_quantity: Optional[int] = None
-    predict_reason: Optional[str] = None
+from pydantic import BaseModel, ConfigDict, Field
 
-class OrderDraftItemResponse(OrderDraftItemBase):
+DraftStatus = Literal["PENDING", "APPROVED", "REJECTED"]
+
+
+class OrderDraftItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     draft_id: int
+    product_id: int
+    suggested_quantity: int                    # AI 추천 수량
+    adjusted_quantity: Optional[int] = None    # 사장님 수정 수량 (수정 안 했으면 null)
+    predict_reason: Optional[str] = None       # AI 예측 근거
 
-    class Config:
-        from_attributes = True
 
 class OrderDraftItemUpdate(BaseModel):
-    adjusted_quantity: int  # 사장님이 수정할 수량
+    adjusted_quantity: int = Field(ge=0, description="사장님이 수정할 수량 (0 = 이번엔 발주 안 함)")
+
 
 class OrderDraftResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     store_id: int
-    status: str
+    status: str            # PENDING(대기) / APPROVED(승인) / REJECTED(반려)
     created_at: datetime
     items: List[OrderDraftItemResponse] = []
 
-    class Config:
-        from_attributes = True
+
+class DummyDraftResult(BaseModel):
+    message: str
+    draft_id: int
+    item_id: int
