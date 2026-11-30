@@ -6,10 +6,11 @@
 
 소상공인 재고관리 서비스. 판매 데이터로 수요를 예측해 **AI 발주 초안**을 만들고, 사장님이 수량을 고쳐 승인하면 실제 발주로 이어집니다. 모노레포 구성:
 
-- `server/`: FastAPI 백엔드. **실제 코드가 있는 곳은 여기뿐**입니다.
+- `server/`: FastAPI 백엔드.
+- `apps/owner-web/`: 사장님용 웹 (React + Vite + Tailwind). 화면은 전부 `src/App.tsx` 한 파일에 있고 데이터는 아직 전부 mock입니다. API 연동 현황은 `docs/integration-status.md`.
 - `ai-module/`: 수요예측(LightGBM/XGBoost), 규칙 기반 발주, 이상 발주 탐지(Isolation Forest) 예정. 폴더 뼈대만 있고 `requirements.txt`는 비어 있습니다.
 - `apps/mobile/`, `apps/admin-web/`: 빈 폴더입니다.
-- `docs/` (`api-spec.md`, `db-schema.md`, `architecture.md`): 현재 빈 파일입니다.
+- `docs/`: `integration-status.md`(프론트-백엔드 연동 현황표). `api-spec.md`, `db-schema.md`, `architecture.md`는 현재 빈 파일입니다.
 - `infra/`: 비어 있습니다.
 
 코드 주석, docstring, API 에러 메시지(`detail`), 문서는 **한국어**로 씁니다.
@@ -42,7 +43,7 @@ pytest tests/test_auth.py::test_login_and_me         # 테스트 하나
 
 - **DB / 마이그레이션**: 실제 DB는 Supabase PostgreSQL이고 스키마는 **Alembic**으로 관리합니다 (`server/alembic/versions/`). `main.py`에서 `create_all`은 쓰지 않습니다. `alembic/env.py`는 `alembic.ini`가 아니라 `.env`의 `DATABASE_URL`을 읽습니다. `config.py`가 `postgresql://` / `postgres://` 주소를 자동으로 `postgresql+psycopg://`(psycopg3)로 바꿔줍니다. `DATABASE_URL`을 print/log 하지 마세요 (비밀번호 노출).
 - **모델 등록**: 새 모델은 반드시 `app/models/__init__.py`에 import를 추가해야 합니다. 여기 없으면 Alembic autogenerate가 그 테이블을 **drop 하는 마이그레이션**을 만듭니다. `app/db/base.py`에는 `Base`만 두고 모델을 import하지 마세요 (순환 import).
-- **모델 스타일이 섞여 있음**: `User`, `Store`는 SQLAlchemy 2.0 `Mapped`/`mapped_column` 방식, 나머지 모델은 예전 `Column(...)` 방식입니다. 매장 소유 테이블은 `store_id`를 갖지만, `suppliers`를 빼면 `stores.id`에 FK가 걸려 있지 않습니다.
+- **모델 스타일이 섞여 있음**: `User`, `Store`는 SQLAlchemy 2.0 `Mapped`/`mapped_column` 방식, 나머지 모델은 예전 `Column(...)` 방식입니다. 매장 소유 테이블은 모두 `store_id`로 `stores.id`에 FK가 걸려 있습니다 (`suppliers`는 `ON DELETE CASCADE`, 나머지는 `RESTRICT`).
 - **서비스 스타일**: 대부분 `XxxService` 클래스의 `@staticmethod`로 되어 있고 (`user_service`만 모듈 함수), 서비스 안에서 바로 `HTTPException`을 던집니다. 첫 인자로 `db: Session`, 그다음 `store_id`를 받습니다.
 - **라우팅**: `app/api/v1/router.py`가 엔드포인트 라우터를 모으고, `main.py`가 `/api/v1` 아래에 붙입니다. 새 엔드포인트 모듈은 `include_router` 한 줄이 필요합니다.
 - **의존성** (`app/api/deps.py`): 엔드포인트 인자로 `DbSession`, `CurrentUser`, `CurrentStore` 별칭을 씁니다.
@@ -79,14 +80,14 @@ model → `app/models/__init__.py`에 등록 → `alembic revision --autogenerat
 ## 팀 / 역할
 - 팀명: 금술(geumsul), 서비스명: 오더핏(OrderFit) — 소상공인 AI 자동발주 시스템 (현재 코드와 다름: 루트 `README.md` 제목은 "금솔")
 - 문승범: PM·팀장, 서버/DB/배포 · 김동성: 백엔드 API · 김우종: AI 모델 · 이준규: 프론트
-- 사장님 화면은 웹 먼저, 모바일 앱은 여유 있을 때 (현재 코드와 다름: `apps/`에는 `mobile`, `admin-web`만 있고 사장님용 웹 폴더는 아직 없음)
+- 사장님 화면은 웹(`apps/owner-web`) 먼저, 모바일 앱은 여유 있을 때
 
 ## Git 규칙 (반드시 지킬 것)
 - main / develop에 직접 커밋·push 금지. develop에서 브랜치를 파서 작업하고 PR로 develop에 머지. main은 배포 시에만 develop에서 머지
 - 작업 시작 전 git branch로 현재 브랜치를 확인하고 알려줄 것
 - 이슈 1개 = 브랜치 1개 = PR 1개
-- 브랜치명: {feat|fix|docs|refactor}/{이슈번호}-{영문-설명} (전부 소문자. Windows는 대소문자를 구분하지 않아 `Docs/`와 `docs/`가 섞이면 브랜치가 꼬임)
-- 이슈 제목: [BE|AI|FE|Docs] 기능 설명
+- 브랜치명: {feat|fix|docs|refactor|infra}/{이슈번호}-{영문-설명} (전부 소문자. Windows는 대소문자를 구분하지 않아 `Docs/`와 `docs/`가 섞이면 브랜치가 꼬임)
+- 이슈 제목: [BE|AI|FE|Docs|Infra] 기능 설명
 - PR 제목: feat(be): 한글 설명 (관련 엔드포인트/함수) 또는 fix(be): ...
 - PR 본문: 첫 줄 Closes #번호 + 변경사항 불릿 + 필요하면 "## 팀원 참고"
 - 커밋 메시지는 영어로 (Windows PowerShell 5.1 한글 인코딩 문제) (현재 코드와 다름: 기존 커밋과 `README.md` 규칙은 한국어 메시지 기준)
@@ -98,11 +99,12 @@ model → `app/models/__init__.py`에 등록 → `alembic revision --autogenerat
 - 스키마 변경은 Alembic으로만. 개발/운영 DB에는 create_all 금지 (테스트의 in-memory SQLite는 예외). Supabase 대시보드 직접 수정 금지
 - 새 모델은 app/models/__init__.py에 등록 (app/db/base.py에 import하면 순환 import 발생)
 - 마이그레이션: alembic revision --autogenerate -m "설명" → 생성 파일 직접 검토 → alembic upgrade head
+- 마이그레이션 체인을 새로 만들거나 기존 리비전 파일을 지우지 말 것. 체인이 꼬였으면 승범에게 먼저 말하기
 - 부분 유니크 인덱스는 리비전 파일에 postgresql_where가 있는지 확인
-- 수량 numeric(12,3), 금액 integer(원), float 금지 (현재 코드는 Integer — 리팩터 예정)
+- 수량 numeric(12,3), 금액 integer(원), float 금지
 - 시각은 timestamptz(UTC). 매장·품목은 물리 삭제 대신 is_active=false (현재 코드는 물리 삭제 — 리팩터 예정)
 - 신규 enum은 Enum(..., native_enum=False)
-- 매장 소유 최상위 테이블(stores 하위의 products, suppliers, sales, orders 등)은 store_id FK를 가진다. 하위 항목(order_items 등)은 부모 테이블을 통해 매장에 연결. API는 항상 CurrentStore로 소유자 검증 (현재 suppliers.store_id만 FK 있음 — products, inventory, sales, orders, order_drafts, alerts 등은 FK 없음)
+- 매장 소유 최상위 테이블(stores 하위의 products, suppliers, sales, orders 등)은 store_id FK를 가진다. 하위 항목(order_items 등)은 부모 테이블을 통해 매장에 연결. API는 항상 CurrentStore로 소유자 검증
 
 ## 보안
 - .env, 키, DB 비밀번호는 커밋·출력 금지. 예시는 .env.example에만
@@ -110,6 +112,7 @@ model → `app/models/__init__.py`에 등록 → `alembic revision --autogenerat
 
 ## 작업 흐름
 이슈 → develop 최신화 후 브랜치 → 코드 수정 → pytest + Swagger(/docs) 확인 → git status 후 파일 지정 add → 커밋·push → PR(base: develop) → 머지 후 브랜치 삭제 → 배포 시 학교 AWS EC2에서 pull 후 재기동
+- PR 머지 시 `docs/integration-status.md`(프론트-백엔드 연동 현황표)를 갱신한다. API나 화면 연결 상태가 바뀌는 PR이면 같은 PR에서 고친다
 
 ## 디버깅 순서
 Network 탭(F12) → 서버 로그 → Swagger 재현 → 필요시 임시 상세 에러 노출로 원인 확정 → 정식 수정 후 원상복구
