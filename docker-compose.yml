@@ -1,7 +1,10 @@
-# 로컬 개발 환경: PostgreSQL + 백엔드 서버
+# 로컬 개발 환경: PostgreSQL + 백엔드 서버 + 사장님 웹(frontend)
 #   docker compose up -d --build
 #   docker compose exec server alembic upgrade head
-#   → http://localhost:8000/docs
+#   → http://localhost:8000/docs (API), http://localhost (프론트)
+#
+# EC2 테스트 서버에서는 프론트가 부를 API 주소를 넘겨서 빌드한다:
+#   FRONTEND_API_URL=http://geumsul.duckdns.org:8000 docker compose up -d --build
 #
 # DB 계정은 아래 기본값을 쓰고, 바꾸려면 레포 루트 .env 에 POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB 를 넣는다.
 # server 의 DATABASE_URL 은 이 값으로 자동 고정된다. (server/.env 의 DATABASE_URL 은 무시됨)
@@ -37,6 +40,18 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  frontend:
+    build:
+      context: ./apps/owner-web
+      args:
+        # 빌드할 때 JS 에 박히는 API 주소. 바꾸면 --build 로 다시 빌드해야 반영됨
+        VITE_API_BASE_URL: ${FRONTEND_API_URL:-http://localhost:8000}
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - server
 
 volumes:
   db-data:
