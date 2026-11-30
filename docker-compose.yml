@@ -1,0 +1,42 @@
+# 로컬 개발 환경: PostgreSQL + 백엔드 서버
+#   docker compose up -d --build
+#   docker compose exec server alembic upgrade head
+#   → http://localhost:8000/docs
+#
+# DB 계정은 아래 기본값을 쓰고, 바꾸려면 레포 루트 .env 에 POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB 를 넣는다.
+# server 의 DATABASE_URL 은 이 값으로 자동 고정된다. (server/.env 의 DATABASE_URL 은 무시됨)
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-geumsul}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-geumsul}
+      POSTGRES_DB: ${POSTGRES_DB:-geumsul}
+    ports:
+      # 내 PC(127.0.0.1)에서만 접속 가능. EC2 에서도 DB 가 외부에 열리지 않게 함
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  server:
+    build: ./server
+    restart: unless-stopped
+    env_file: ./server/.env
+    environment:
+      # env_file 보다 우선 적용 → server/.env 에 Supabase 주소가 있어도 compose 로 띄우면 항상 로컬 db 사용
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-geumsul}:${POSTGRES_PASSWORD:-geumsul}@db:5432/${POSTGRES_DB:-geumsul}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:

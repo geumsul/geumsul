@@ -26,6 +26,21 @@ geumsul/
 └── infra/              # 배포/인프라 (Docker, CI/CD 등)
 ```
 
+## 로컬 개발 환경 (Docker)
+
+Docker Desktop만 있으면 PostgreSQL + 백엔드 서버를 한 번에 띄울 수 있습니다. (레포 루트에서 실행)
+
+```powershell
+copy server\.env.example server\.env          # 처음 1번. JWT_SECRET_KEY 는 랜덤 값으로 변경
+docker compose up -d --build                  # DB + 서버 실행 (코드 바꾼 뒤에도 이 명령으로 다시 빌드)
+docker compose exec server alembic upgrade head   # DB 테이블 최신화
+```
+
+- **compose로 띄우면 `server/.env`의 DATABASE_URL과 상관없이 항상 로컬 DB를 사용합니다. 공용 DB(Supabase) 마이그레이션은 승범만 합니다.**
+- Swagger: http://localhost:8000/docs
+- 끄기: `docker compose down` (DB 데이터는 유지) / DB까지 초기화: `docker compose down -v`
+- 서버 로그: `docker compose logs -f server`
+
 ## 핵심 AI 기술
 - LightGBM / XGBoost 기반 수요예측
 - 규칙 기반 발주 자동화 로직
