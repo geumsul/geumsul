@@ -5,7 +5,7 @@ class Sale(Base):
     __tablename__ = "sales"
 
     id = Column(Integer, primary_key=True, index=True)
-    store_id = Column(Integer, index=True, nullable=False)
+    store_id = Column(Integer, ForeignKey("stores.id", ondelete="RESTRICT"), index=True, nullable=False)
     product_id = Column(Integer, ForeignKey("products.id"), index=True, nullable=False)
     
     sale_date = Column(Date, index=True, nullable=False) # 판매 일자
