@@ -7,7 +7,7 @@ class OrderDraft(Base):
     __tablename__ = "order_drafts"
 
     id = Column(Integer, primary_key=True, index=True)
-    store_id = Column(Integer, index=True, nullable=False)
+    store_id = Column(Integer, ForeignKey("stores.id", ondelete="RESTRICT"), index=True, nullable=False)
     status = Column(String, default="PENDING")  # PENDING(대기), APPROVED(승인됨), REJECTED(거절됨)
     created_at = Column(DateTime(timezone=True), default=func.now())
     

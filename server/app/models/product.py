@@ -5,7 +5,7 @@ class Product(Base):
     __tablename__ = "products"
     
     id = Column(Integer, primary_key=True, index=True)
-    store_id = Column(Integer, index=True, nullable=False)    # 어느 매장의 품목인지 (필수)
+    store_id = Column(Integer, ForeignKey("stores.id", ondelete="RESTRICT"), index=True, nullable=False)  # 어느 매장의 품목인지 (필수)
     supplier_id = Column(Integer, nullable=True)              # 어느 거래처에서 오는지
     
     name = Column(String, index=True, nullable=False)         # 품목명

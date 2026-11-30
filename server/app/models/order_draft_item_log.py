@@ -15,7 +15,7 @@ class OrderDraftItemLog(Base):
     __tablename__ = "order_draft_item_logs"
 
     id = Column(Integer, primary_key=True, index=True)
-    store_id = Column(Integer, index=True, nullable=False)
+    store_id = Column(Integer, ForeignKey("stores.id", ondelete="RESTRICT"), index=True, nullable=False)
     draft_id = Column(Integer, ForeignKey("order_drafts.id", ondelete="CASCADE"), index=True, nullable=False)
     item_id = Column(Integer, ForeignKey("order_draft_items.id", ondelete="CASCADE"), index=True, nullable=False)
     product_id = Column(Integer, ForeignKey("products.id"), index=True, nullable=False)

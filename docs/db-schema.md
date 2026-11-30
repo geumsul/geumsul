@@ -1,6 +1,6 @@
 # DB 스키마
 
-> 기준: `server/app/models/*` + Alembic head `5371f5788c17` (2026-11-30 시점 코드)
+> 기준: `server/app/models/*` + Alembic head `d8b2bb64c1b7` (2026-11-30 시점 코드)
 > 실제 DB는 Supabase PostgreSQL. 스키마 변경은 **Alembic으로만** 합니다.
 
 팀 DB 규칙과 다른 부분은 각 표에 **⚠️ 리팩터 예정**으로 표시하고, 맨 아래 [규칙과 다른 점](#규칙과-다른-점-리팩터-예정)에 모아 두었습니다.
@@ -9,10 +9,10 @@
 
 ```
 users 1 ── 1 stores                      (stores.owner_id, unique)
-stores 1 ── N suppliers                  (FK 있음)
+stores 1 ── N suppliers                  (FK, ON DELETE CASCADE)
 stores 1 ── N products / inventory / inventory_logs / sales
              / order_drafts / orders / alerts / order_draft_item_logs
-                                         (store_id 컬럼만 있고 FK 없음 ⚠️)
+                                         (FK, ON DELETE RESTRICT — 데이터가 있는 매장은 삭제 불가)
 
 products 1 ── N inventory, inventory_logs, sales,
                order_draft_items, order_items, order_draft_item_logs
@@ -73,7 +73,7 @@ orders 1 ── N order_items
 | 컬럼 | 타입 | NULL | 기본값 | 설명 |
 |---|---|---|---|---|
 | id | integer | N | | PK |
-| store_id | integer | N | | 매장 ⚠️ FK 없음 |
+| store_id | integer | N | | 매장. FK → `stores.id` **ON DELETE RESTRICT** |
 | supplier_id | integer | Y | | 거래처 ⚠️ FK 없음 |
 | name | varchar | N | | 품목명 (index) |
 | unit | varchar | Y | | 단위 (kg, box, ea) |
@@ -88,7 +88,7 @@ orders 1 ── N order_items
 | 컬럼 | 타입 | NULL | 기본값 | 설명 |
 |---|---|---|---|---|
 | id | integer | N | | PK |
-| store_id | integer | N | | ⚠️ FK 없음 |
+| store_id | integer | N | | FK → `stores.id` **ON DELETE RESTRICT** |
 | product_id | integer | N | | FK → `products.id` |
 | quantity | numeric(12,3) | N | 0 | 현재 수량 |
 | last_updated | timestamptz | Y | `now()` (앱), 수정 시 갱신 | |
@@ -100,7 +100,7 @@ orders 1 ── N order_items
 | 컬럼 | 타입 | NULL | 기본값 | 설명 |
 |---|---|---|---|---|
 | id | integer | N | | PK |
-| store_id | integer | N | | ⚠️ FK 없음 |
+| store_id | integer | N | | FK → `stores.id` **ON DELETE RESTRICT** |
 | product_id | integer | N | | FK → `products.id` |
 | change_type | varchar | N | | `RECEIVE`(입고) / `ADJUST`(조정) / `DISCARD`(폐기) 등 |
 | amount | numeric(12,3) | N | | 변동량 (+/-) |
@@ -113,7 +113,7 @@ orders 1 ── N order_items
 | 컬럼 | 타입 | NULL | 기본값 | 설명 |
 |---|---|---|---|---|
 | id | integer | N | | PK |
-| store_id | integer | N | | ⚠️ FK 없음 |
+| store_id | integer | N | | FK → `stores.id` **ON DELETE RESTRICT** |
 | product_id | integer | N | | FK → `products.id` |
 | sale_date | date | N | | 판매 일자 (index) |
 | quantity | numeric(12,3) | N | | 판매 수량 |
@@ -126,7 +126,7 @@ orders 1 ── N order_items
 | 컬럼 | 타입 | NULL | 기본값 | 설명 |
 |---|---|---|---|---|
 | id | integer | N | | PK |
-| store_id | integer | N | | ⚠️ FK 없음 |
+| store_id | integer | N | | FK → `stores.id` **ON DELETE RESTRICT** |
 | status | varchar | Y | `PENDING` | `PENDING` / `APPROVED` / `REJECTED` |
 | created_at | timestamptz | Y | `now()` (앱) | |
 
@@ -146,7 +146,7 @@ orders 1 ── N order_items
 | 컬럼 | 타입 | NULL | 기본값 | 설명 |
 |---|---|---|---|---|
 | id | integer | N | | PK |
-| store_id | integer | N | | ⚠️ FK 없음 |
+| store_id | integer | N | | FK → `stores.id` **ON DELETE RESTRICT** |
 | draft_id | integer | N | | FK → `order_drafts.id` **ON DELETE CASCADE** |
 | item_id | integer | N | | FK → `order_draft_items.id` **ON DELETE CASCADE** |
 | product_id | integer | N | | FK → `products.id` |
@@ -163,7 +163,7 @@ orders 1 ── N order_items
 | 컬럼 | 타입 | NULL | 기본값 | 설명 |
 |---|---|---|---|---|
 | id | integer | N | | PK |
-| store_id | integer | N | | ⚠️ FK 없음 |
+| store_id | integer | N | | FK → `stores.id` **ON DELETE RESTRICT** |
 | draft_id | integer | Y | | FK → `order_drafts.id` **ON DELETE SET NULL**, **unique** (한 초안으로 발주 1번만) |
 | status | varchar | Y | `ORDERED` | `ORDERED`(발주완료) → `DELIVERED`(입고완료) |
 | created_at | timestamptz | Y | `now()` (앱) | |
@@ -182,7 +182,7 @@ orders 1 ── N order_items
 | 컬럼 | 타입 | NULL | 기본값 | 설명 |
 |---|---|---|---|---|
 | id | integer | N | | PK |
-| store_id | integer | N | | ⚠️ FK 없음 |
+| store_id | integer | N | | FK → `stores.id` **ON DELETE RESTRICT** |
 | alert_type | varchar | N | | `LOW_STOCK` / `SALES_SPIKE` / `NEW_DRAFT` 등 |
 | message | varchar | N | | 알림 내용 |
 | is_read | boolean | Y | false | 읽음 여부 |
@@ -198,13 +198,13 @@ orders 1 ── N order_items
 | 2 | `df87efaf1c1c` | `suppliers.store_id` 추가 (FK → stores) |
 | 3 | `2ab0f0a8c57e` | `order_draft_item_logs` 테이블 추가 |
 | 4 | `0bc5cb6c37a0` | `orders.draft_id` 추가 (unique, FK → order_drafts) |
-| 5 | `5371f5788c17` | 수량 컬럼 12개 integer → `numeric(12,3)` (downgrade 시 소수점 반올림 손실) — **현재 head** |
+| 5 | `5371f5788c17` | 수량 컬럼 12개 integer → `numeric(12,3)` (downgrade 시 소수점 반올림 손실) |
+| 6 | `d8b2bb64c1b7` | 매장 소유 테이블 8개 `store_id` FK 추가 (ON DELETE RESTRICT, 고아 행 있으면 실패) — **현재 head** |
 
 ## 규칙과 다른 점 (리팩터 예정)
 
 | 항목 | 팀 규칙 | 현재 코드 | 대상 |
 |---|---|---|---|
-| store_id FK | 매장 소유 최상위 테이블은 FK 필수 | FK 없음 | products, inventory, inventory_logs, sales, order_drafts, orders, alerts, order_draft_item_logs |
 | products.supplier_id | FK | FK 없음 | products |
 | 삭제 방식 | `is_active=false` (논리 삭제) | 물리 삭제 | stores, products |
 | enum | `Enum(..., native_enum=False)` | native enum `userrole` | users.role |
