@@ -3,6 +3,8 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict
 
+from app.schemas.common import Quantity
+
 OrderStatus = Literal["ORDERED", "DELIVERED"]
 
 
@@ -12,7 +14,7 @@ class OrderItemResponse(BaseModel):
     id: int
     order_id: int
     product_id: int
-    quantity: int
+    quantity: Quantity
 
 
 class OrderResponse(BaseModel):

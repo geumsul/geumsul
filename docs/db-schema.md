@@ -1,6 +1,6 @@
 # DB 스키마
 
-> 기준: `server/app/models/*` + Alembic head `0bc5cb6c37a0` (2026-11-27 시점 코드)
+> 기준: `server/app/models/*` + Alembic head `5371f5788c17` (2026-11-30 시점 코드)
 > 실제 DB는 Supabase PostgreSQL. 스키마 변경은 **Alembic으로만** 합니다.
 
 팀 DB 규칙과 다른 부분은 각 표에 **⚠️ 리팩터 예정**으로 표시하고, 맨 아래 [규칙과 다른 점](#규칙과-다른-점-리팩터-예정)에 모아 두었습니다.
@@ -66,7 +66,7 @@ orders 1 ── N order_items
 | name | varchar | N | | 거래처명 (index) |
 | contact_info | varchar | Y | | 연락처 |
 | order_deadline | varchar | Y | | 발주 마감시간 (예: `"14:00"`) |
-| min_order_quantity | integer | Y | 1 | 최소 주문 수량 ⚠️ integer |
+| min_order_quantity | numeric(12,3) | Y | 1 | 최소 주문 수량 |
 
 ## products — 품목
 
@@ -77,7 +77,7 @@ orders 1 ── N order_items
 | supplier_id | integer | Y | | 거래처 ⚠️ FK 없음 |
 | name | varchar | N | | 품목명 (index) |
 | unit | varchar | Y | | 단위 (kg, box, ea) |
-| safety_stock | integer | Y | 0 | 안전재고 ⚠️ integer |
+| safety_stock | numeric(12,3) | Y | 0 | 안전재고 |
 | lead_time | integer | Y | 1 | 리드타임 (발주 후 도착까지 일수) |
 | expiration_date | integer | Y | | 유통기한 **일수** (날짜 아님) |
 
@@ -90,7 +90,7 @@ orders 1 ── N order_items
 | id | integer | N | | PK |
 | store_id | integer | N | | ⚠️ FK 없음 |
 | product_id | integer | N | | FK → `products.id` |
-| quantity | integer | N | 0 | 현재 수량 ⚠️ integer |
+| quantity | numeric(12,3) | N | 0 | 현재 수량 |
 | last_updated | timestamptz | Y | `now()` (앱), 수정 시 갱신 | |
 
 ⚠️ `(store_id, product_id)` unique 제약 없음 — 같은 품목 재고 행이 중복될 수 있음 (서비스 코드에서만 관리)
@@ -103,8 +103,8 @@ orders 1 ── N order_items
 | store_id | integer | N | | ⚠️ FK 없음 |
 | product_id | integer | N | | FK → `products.id` |
 | change_type | varchar | N | | `RECEIVE`(입고) / `ADJUST`(조정) / `DISCARD`(폐기) 등 |
-| amount | integer | N | | 변동량 (+/-) |
-| after_quantity | integer | N | | 변동 후 수량 |
+| amount | numeric(12,3) | N | | 변동량 (+/-) |
+| after_quantity | numeric(12,3) | N | | 변동 후 수량 |
 | notes | varchar | Y | | 메모 |
 | created_at | timestamptz | Y | `now()` (앱) | |
 
@@ -116,7 +116,7 @@ orders 1 ── N order_items
 | store_id | integer | N | | ⚠️ FK 없음 |
 | product_id | integer | N | | FK → `products.id` |
 | sale_date | date | N | | 판매 일자 (index) |
-| quantity | integer | N | | 판매 수량 ⚠️ integer |
+| quantity | numeric(12,3) | N | | 판매 수량 |
 | revenue | integer | N | | 매출액 (원) |
 
 `POST /sales/upload`(CSV)로 들어옵니다.
@@ -137,8 +137,8 @@ orders 1 ── N order_items
 | id | integer | N | | PK |
 | draft_id | integer | N | | FK → `order_drafts.id` (DB에 ON DELETE 없음, ORM cascade로 삭제) |
 | product_id | integer | N | | FK → `products.id` |
-| suggested_quantity | integer | N | | AI 추천 수량 |
-| adjusted_quantity | integer | Y | | 사장님이 고친 수량 (안 고쳤으면 NULL) |
+| suggested_quantity | numeric(12,3) | N | | AI 추천 수량 |
+| adjusted_quantity | numeric(12,3) | Y | | 사장님이 고친 수량 (안 고쳤으면 NULL) |
 | predict_reason | varchar | Y | | AI 예측 근거 |
 
 ## order_draft_item_logs — 초안 수량 수정 이력 (AI 피드백 학습용)
@@ -150,9 +150,9 @@ orders 1 ── N order_items
 | draft_id | integer | N | | FK → `order_drafts.id` **ON DELETE CASCADE** |
 | item_id | integer | N | | FK → `order_draft_items.id` **ON DELETE CASCADE** |
 | product_id | integer | N | | FK → `products.id` |
-| suggested_quantity | integer | N | | 수정 시점의 AI 추천 수량 |
-| before_quantity | integer | N | | 수정 전 수량 (첫 수정이면 = 추천 수량) |
-| after_quantity | integer | N | | 수정 후 수량 |
+| suggested_quantity | numeric(12,3) | N | | 수정 시점의 AI 추천 수량 |
+| before_quantity | numeric(12,3) | N | | 수정 전 수량 (첫 수정이면 = 추천 수량) |
+| after_quantity | numeric(12,3) | N | | 수정 후 수량 |
 | changed_by | integer | Y | | FK → `users.id` **ON DELETE SET NULL** |
 | created_at | timestamptz | N | `now()` (DB) | |
 
@@ -175,7 +175,7 @@ orders 1 ── N order_items
 | id | integer | N | | PK |
 | order_id | integer | N | | FK → `orders.id` (ORM cascade로 삭제) |
 | product_id | integer | N | | FK → `products.id` |
-| quantity | integer | N | | 확정 발주 수량 ⚠️ integer |
+| quantity | numeric(12,3) | N | | 확정 발주 수량 |
 
 ## alerts — 알림
 
@@ -197,13 +197,13 @@ orders 1 ── N order_items
 | 1 | `a5dcb97f04a5` | 초기 스키마 (전체 테이블 생성) |
 | 2 | `df87efaf1c1c` | `suppliers.store_id` 추가 (FK → stores) |
 | 3 | `2ab0f0a8c57e` | `order_draft_item_logs` 테이블 추가 |
-| 4 | `0bc5cb6c37a0` | `orders.draft_id` 추가 (unique, FK → order_drafts) — **현재 head** |
+| 4 | `0bc5cb6c37a0` | `orders.draft_id` 추가 (unique, FK → order_drafts) |
+| 5 | `5371f5788c17` | 수량 컬럼 12개 integer → `numeric(12,3)` (downgrade 시 소수점 반올림 손실) — **현재 head** |
 
 ## 규칙과 다른 점 (리팩터 예정)
 
 | 항목 | 팀 규칙 | 현재 코드 | 대상 |
 |---|---|---|---|
-| 수량 타입 | `numeric(12,3)` | `integer` | inventory, inventory_logs, sales, order_draft_items, order_items, order_draft_item_logs, products.safety_stock, suppliers.min_order_quantity |
 | store_id FK | 매장 소유 최상위 테이블은 FK 필수 | FK 없음 | products, inventory, inventory_logs, sales, order_drafts, orders, alerts, order_draft_item_logs |
 | products.supplier_id | FK | FK 없음 | products |
 | 삭제 방식 | `is_active=false` (논리 삭제) | 물리 삭제 | stores, products |

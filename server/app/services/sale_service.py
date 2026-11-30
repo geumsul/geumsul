@@ -1,6 +1,7 @@
 import csv
 import io
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
@@ -10,6 +11,10 @@ from app.models.sale import Sale
 
 REQUIRED_COLUMNS = {"product_id", "sale_date", "quantity", "revenue"}
 MAX_ERRORS_IN_RESPONSE = 100
+
+# 수량 컬럼 numeric(12,3) 범위: 소수 셋째 자리까지, 정수부 9자리
+QUANTITY_STEP = Decimal("0.001")
+QUANTITY_LIMIT = Decimal("1000000000")
 
 
 class SaleService:
@@ -47,7 +52,7 @@ class SaleService:
         }
 
         # 2. 줄 단위 검증 + 같은 (품목, 날짜) 합산
-        aggregated: dict[tuple[int, date], dict[str, int]] = {}
+        aggregated: dict[tuple[int, date], dict[str, Decimal | int]] = {}
         errors: list[dict] = []
         total_rows = 0
 
@@ -67,13 +72,23 @@ class SaleService:
             try:
                 product_id = int(row["product_id"])
                 sale_date = datetime.strptime(row["sale_date"], "%Y-%m-%d").date()
-                quantity = int(row["quantity"])
+                quantity = Decimal(row["quantity"])
                 revenue = int(row["revenue"])
-            except ValueError:
+            # Decimal("abc") 는 ValueError 가 아니라 InvalidOperation 을 낸다
+            except (ValueError, InvalidOperation):
                 errors.append({
                     "row": line_no,
-                    "reason": "형식 오류 (product_id·quantity·revenue는 정수, sale_date는 YYYY-MM-DD)",
+                    "reason": "형식 오류 (product_id·revenue는 정수, quantity는 숫자, sale_date는 YYYY-MM-DD)",
                 })
+                continue
+
+            # NaN·Infinity, 범위 초과, 소수 넷째 자리 이상은 DB 에 그대로 넣을 수 없으므로 실패 처리
+            if (
+                not quantity.is_finite()
+                or abs(quantity) >= QUANTITY_LIMIT
+                or quantity != quantity.quantize(QUANTITY_STEP)
+            ):
+                errors.append({"row": line_no, "reason": "수량은 소수 셋째 자리까지, 10억 미만으로 입력해주세요."})
                 continue
 
             if quantity < 0 or revenue < 0:
@@ -86,7 +101,7 @@ class SaleService:
 
             key = (product_id, sale_date)
             if key not in aggregated:
-                aggregated[key] = {"quantity": 0, "revenue": 0}
+                aggregated[key] = {"quantity": Decimal("0"), "revenue": 0}
             aggregated[key]["quantity"] += quantity
             aggregated[key]["revenue"] += revenue
 

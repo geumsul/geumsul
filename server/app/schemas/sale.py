@@ -3,6 +3,8 @@ from typing import List
 
 from pydantic import BaseModel, ConfigDict
 
+from app.schemas.common import Quantity
+
 
 class SaleResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -11,7 +13,7 @@ class SaleResponse(BaseModel):
     store_id: int
     product_id: int
     sale_date: date
-    quantity: int
+    quantity: Quantity
     revenue: int
 
 

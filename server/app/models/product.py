@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, ForeignKey
+from sqlalchemy import Column, Integer, Numeric, String, ForeignKey
 from app.db.base import Base
 
 class Product(Base):
@@ -10,6 +10,6 @@ class Product(Base):
     
     name = Column(String, index=True, nullable=False)         # 품목명
     unit = Column(String, nullable=True)                      # 단위 (예: kg, box, ea)
-    safety_stock = Column(Integer, default=0)                 # 안전재고
+    safety_stock = Column(Numeric(12, 3), default=0)          # 안전재고
     lead_time = Column(Integer, default=1)                    # 리드타임(발주 후 도착까지 걸리는 일수)
     expiration_date = Column(Integer, nullable=True)          # 유통기한(소비기한) - 일수 기준
