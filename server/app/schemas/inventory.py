@@ -3,29 +3,31 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.schemas.common import Quantity
+
 
 # 1. 재고 현황 (품목별 1줄, 한 번도 입고 안 된 품목도 수량 0으로 포함)
 class InventoryResponse(BaseModel):
     product_id: int
     product_name: str
     unit: Optional[str] = None
-    quantity: int
-    safety_stock: int
-    is_low_stock: bool                       # 현재 수량 <= 안전재고 (True 면 부족)
+    quantity: Quantity
+    safety_stock: Quantity
+    is_low_stock: bool                      # 현재 수량 <= 안전재고 (True 면 부족)
     last_updated: Optional[datetime] = None  # 한 번도 변동이 없었으면 null
 
 
 # 2. 입고
 class InventoryReceive(BaseModel):
     product_id: int
-    amount: int = Field(gt=0, description="입고 수량 (1 이상)")
+    amount: Quantity = Field(gt=0, description="입고 수량 (0보다 커야 함, 소수 셋째 자리까지. 예: 2.5)")
     notes: Optional[str] = Field(default="정상 입고", max_length=255)
 
 
 # 3. 실사 조정 / 폐기
 class InventoryAdjust(BaseModel):
     product_id: int
-    amount: int = Field(description="변동 수량. 조정은 +/-, 폐기는 음수 (예: -3)")
+    amount: Quantity = Field(description="변동 수량. 조정은 +/-, 폐기는 음수 (예: -3, -0.5)")
     change_type: Literal["ADJUST", "DISCARD"]
     notes: Optional[str] = Field(default=None, max_length=255)
 
@@ -42,7 +44,7 @@ class InventoryAdjust(BaseModel):
 class InventoryChangeResult(BaseModel):
     message: str
     product_id: int
-    current_quantity: int
+    current_quantity: Quantity
 
 
 # 5. 재고 변동 이력
@@ -52,7 +54,7 @@ class InventoryLogResponse(BaseModel):
     id: int
     product_id: int
     change_type: str        # RECEIVE(입고) / ADJUST(실사 조정) / DISCARD(폐기)
-    amount: int             # 변동량 (+/-)
-    after_quantity: int     # 변동 후 수량
+    amount: Quantity          # 변동량 (+/-)
+    after_quantity: Quantity  # 변동 후 수량
     notes: Optional[str] = None
     created_at: Optional[datetime] = None

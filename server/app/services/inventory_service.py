@@ -1,9 +1,12 @@
+from decimal import Decimal
+
 from fastapi import HTTPException, status
 from sqlalchemy import and_
 from sqlalchemy.orm import Session
 
 from app.models.inventory import Inventory, InventoryLog
 from app.models.product import Product
+from app.schemas.common import format_quantity
 from app.schemas.inventory import InventoryAdjust, InventoryReceive
 
 
@@ -52,7 +55,7 @@ class InventoryService:
         db: Session,
         store_id: int,
         product_id: int,
-        amount: int,
+        amount: Decimal,
         change_type: str,
         notes: str | None,
         commit: bool = True,
@@ -87,7 +90,10 @@ class InventoryService:
         if new_quantity < 0:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"재고는 0보다 작을 수 없습니다. (현재 {inventory.quantity}, 변동 {amount})",
+                detail=(
+                    "재고는 0보다 작을 수 없습니다. "
+                    f"(현재 {format_quantity(inventory.quantity)}, 변동 {format_quantity(amount)})"
+                ),
             )
         inventory.quantity = new_quantity
 

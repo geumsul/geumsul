@@ -3,13 +3,15 @@ from typing import List, Optional
 
 from pydantic import BaseModel
 
+from app.schemas.common import Quantity
+
 
 class LowStockItem(BaseModel):
     product_id: int
     product_name: str
     unit: Optional[str] = None
-    quantity: int
-    safety_stock: int
+    quantity: Quantity
+    safety_stock: Quantity
 
 
 class DashboardSummaryResponse(BaseModel):
@@ -19,7 +21,7 @@ class DashboardSummaryResponse(BaseModel):
     pending_drafts_count: int            # 승인 대기 중인 AI 발주 초안 수
     pending_orders_count: int            # 발주했지만 아직 입고 안 된 건수
     this_week_order_count: int           # 이번 주(월~오늘) 발주 건수
-    this_week_order_quantity: int        # 이번 주 발주 품목 수량 합계
+    this_week_order_quantity: Quantity   # 이번 주 발주 품목 수량 합계
     this_week_order_amount: Optional[int] = None  # 이번 주 발주액 — 단가 필드 확정 전까지 null
 
     # 재고

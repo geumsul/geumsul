@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, ForeignKey, DateTime
+from sqlalchemy import Column, Integer, Numeric, String, ForeignKey, DateTime
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.db.base import Base
@@ -21,8 +21,8 @@ class OrderDraftItem(Base):
     draft_id = Column(Integer, ForeignKey("order_drafts.id"), nullable=False)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
     
-    suggested_quantity = Column(Integer, nullable=False)       # 승범님이 만든 AI가 추천한 수량
-    adjusted_quantity = Column(Integer, nullable=True)         # 사장님이 수정한 수량 (수정 안했으면 None)
+    suggested_quantity = Column(Numeric(12, 3), nullable=False)  # 승범님이 만든 AI가 추천한 수량
+    adjusted_quantity = Column(Numeric(12, 3), nullable=True)    # 사장님이 수정한 수량 (수정 안했으면 None)
     predict_reason = Column(String, nullable=True)             # AI 예측 근거 (예: "내일 비 예보로 파전 수요 증가 예상")
 
     draft = relationship("OrderDraft", back_populates="items")

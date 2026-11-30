@@ -68,7 +68,7 @@ class DashboardService:
             "pending_drafts_count": pending_drafts_count,
             "pending_orders_count": pending_orders_count,
             "this_week_order_count": this_week_order_count,
-            "this_week_order_quantity": int(this_week_order_quantity),
+            "this_week_order_quantity": this_week_order_quantity,  # Decimal 그대로 (int 로 바꾸면 2.5 → 2 로 잘림)
             "this_week_order_amount": None,  # TODO: 단가 필드 확정 후 계산
             "low_stock_count": len(low_items),
             "low_stock_items": [
