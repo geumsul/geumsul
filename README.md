@@ -32,14 +32,28 @@ Docker Desktop만 있으면 PostgreSQL + 백엔드 서버를 한 번에 띄울 �
 
 ```powershell
 copy server\.env.example server\.env          # 처음 1번. JWT_SECRET_KEY 는 랜덤 값으로 변경
-docker compose up -d --build                  # DB + 서버 실행 (코드 바꾼 뒤에도 이 명령으로 다시 빌드)
+docker compose up -d --build                  # DB + 서버 + 프론트 실행 (코드 바꾼 뒤에도 이 명령으로 다시 빌드)
 docker compose exec server alembic upgrade head   # DB 테이블 최신화
 ```
 
 - **compose로 띄우면 `server/.env`의 DATABASE_URL과 상관없이 항상 로컬 DB를 사용합니다. 공용 DB(Supabase) 마이그레이션은 승범만 합니다.**
 - Swagger: http://localhost:8000/docs
+- 프론트(사장님 웹): http://localhost
 - 끄기: `docker compose down` (DB 데이터는 유지) / DB까지 초기화: `docker compose down -v`
 - 서버 로그: `docker compose logs -f server`
+
+## EC2 테스트 서버
+
+레포 루트에서 실행합니다. 프론트가 부를 API 주소를 넘겨서 빌드합니다.
+
+```bash
+FRONTEND_API_URL=http://geumsul.duckdns.org:8000 docker compose up -d --build
+docker compose exec server alembic upgrade head
+```
+
+- 프론트: http://geumsul.duckdns.org / API: http://geumsul.duckdns.org:8000/docs
+- `server/.env`의 `CORS_ORIGINS`에 `http://geumsul.duckdns.org`가 있어야 합니다.
+- EC2 보안그룹 인바운드에 80, 8000 포트가 열려 있어야 합니다.
 
 ## 핵심 AI 기술
 - LightGBM / XGBoost 기반 수요예측
