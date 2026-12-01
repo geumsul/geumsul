@@ -1,6 +1,6 @@
 # DB 스키마
 
-> 기준: `server/app/models/*` + Alembic head `b6e41d0c9a27` (2026-12-01 시점 코드)
+> 기준: `server/app/models/*` + Alembic head `c7a3e9f2b15d` (2026-12-01 시점 코드)
 > 실제 DB는 PostgreSQL (로컬: Docker PostgreSQL / 테스트 서버: AWS RDS). 스키마 변경은 **Alembic으로만** 합니다.
 
 팀 DB 규칙과 다른 부분은 각 표에 **⚠️ 리팩터 예정**으로 표시하고, 맨 아래 [규칙과 다른 점](#규칙과-다른-점-리팩터-예정)에 모아 두었습니다.
@@ -10,7 +10,7 @@
 ```
 users 1 ── 1 stores                      (stores.owner_id, unique)
 stores 1 ── N suppliers                  (FK, ON DELETE CASCADE)
-stores 1 ── N products / inventory / inventory_logs / sales
+stores 1 ── N products / inventory / inventory_logs / sales / sales_uploads
              / order_drafts / orders / alerts / order_draft_item_logs
                                          (FK, ON DELETE RESTRICT — 데이터가 있는 매장은 삭제 불가)
 
@@ -161,6 +161,23 @@ orders 1 ── N order_items
 - 저장할 때 `menu_recipes`대로 재료 재고를 차감 (`inventory_logs`에 기록), 판매 삭제 시 되돌림
 - downgrade(`b6e41d0c9a27` → 이전) 시 메뉴 기준 판매 행(`product_id IS NULL`)은 삭제됨 (데이터 손실)
 
+## sales_uploads — 판매 CSV 업로드 이력
+
+| 컬럼        | 타입         | NULL | 기본값       | 설명                                                            |
+| ----------- | ------------ | ---- | ------------ | --------------------------------------------------------------- |
+| id          | integer      | N    |              | PK (index)                                                      |
+| store_id    | integer      | N    |              | FK → `stores.id` **ON DELETE RESTRICT** (index)                 |
+| file_name   | varchar(255) | N    |              | 올린 파일 이름 (경로 제거, 255자까지)                           |
+| saved       | boolean      | N    |              | true = 판매 저장 + 재고 차감 완료 / false = 잘못된 줄이 있어 저장 안 함 |
+| total       | integer      | N    |              | 데이터 줄 수 (빈 줄 제외)                                       |
+| success     | integer      | N    |              | 저장된 줄 수                                                    |
+| failed      | integer      | N    |              | 잘못된 줄 수                                                    |
+| uploaded_at | timestamptz  | N    | `now()` (DB) | 업로드 시각                                                     |
+
+- `POST /sales/upload` 1번 = 1행. 저장하지 않은 업로드(`saved=false`)도 기록
+- 헤더가 틀리거나 재고 부족으로 400이 난 요청은 기록하지 않음
+- 조회: `GET /sales/uploads?limit=` (최신순)
+
 ## order_drafts — AI 발주 초안
 
 | 컬럼       | 타입        | NULL | 기본값       | 설명                                    |
@@ -280,7 +297,8 @@ orders 1 ── N order_items
 | 8    | `7de57870f855` | `model_versions`, `forecasts` 추가 (#36)                                                            |
 | 9    | `071d03741276` | `products`에 `unit` 제한(g/ml/ea), `category`, `unit_price`, `pack_size` 추가 (#30)                 |
 | 10   | `279cb109eafe` | `menus.category` 추가 (#57)                                                                         |
-| 11   | `b6e41d0c9a27` | `sales.menu_id` 추가 (FK → menus), `sales.product_id` NULL 허용 (#29) — **현재 head**               |
+| 11   | `b6e41d0c9a27` | `sales.menu_id` 추가 (FK → menus), `sales.product_id` NULL 허용 (#29)                                |
+| 12   | `c7a3e9f2b15d` | `sales_uploads` 테이블 추가 (판매 CSV 업로드 이력, FK → stores) (#54) — **현재 head**             |
 
 ## 규칙과 다른 점 (리팩터 예정)
 

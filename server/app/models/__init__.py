@@ -30,7 +30,7 @@ __all__ = [
     "Inventory",
     "InventoryLog",
     "Sale",
-    "SalesUpload",    
+    "SalesUpload",
     "OrderDraft",
     "OrderDraftItem",
     "OrderDraftItemLog",
