@@ -115,12 +115,14 @@ function DraftDetailView({ draftId, onBack, onChanged }: { draftId: number; onBa
   );
 }
 
-const FILTERS = ['all', 'pending', 'approved', 'rejected', 'expired'] as const;
+// 만료(expired)는 MVP에서 안 보여줌
+const FILTERS = ['all', 'pending', 'approved', 'rejected'] as const;
 type Filter = (typeof FILTERS)[number];
 
 /** 발주 초안 목록. 카드 누르면 상세로 바뀜 */
 export function DraftsPage({ onChanged }: { onChanged?: () => void }) {
-  const drafts = useAsync(() => draftsApi.list(), []);
+  // 만료된 초안은 목록에서 뺌
+  const drafts = useAsync(async () => (await draftsApi.list()).filter((draft) => draft.status !== 'expired'), []);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
 

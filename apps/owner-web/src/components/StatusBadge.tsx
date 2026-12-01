@@ -16,7 +16,6 @@ export const DRAFT_STATUS_LABEL: Record<DraftStatus, string> = {
 
 export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   ordered: '발주됨',
-  partial: '부분 입고',
   received: '입고 완료',
 };
 

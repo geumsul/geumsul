@@ -45,7 +45,7 @@ function ItemAddPanel({ onClose, onSaved }: { onClose: () => void; onSaved: (ite
         {options.error ? <ErrorState error={options.error} onRetry={options.reload} /> : !options.data ? <LoadingState /> : (
           <form onSubmit={submit}>
             <div className="panel-form-body">
-              <label className="panel-field"><span>품목명 <em>필수</em></span><input name="itemName" placeholder="예: 감자" required autoFocus /></label>
+              <label className="panel-field"><span>품목명 <em>필수</em></span><input name="itemName" placeholder="예: 연유" required autoFocus /></label>
               {/* TODO: 카테고리 필수인지 아직 안 정해짐. 선택으로 바뀌면 required 빼기 */}
               <label className="panel-field"><span>카테고리 <em>필수</em></span>
                 <select name="category" defaultValue="" required>
@@ -59,7 +59,7 @@ function ItemAddPanel({ onClose, onSaved }: { onClose: () => void; onSaved: (ite
                 </label>
                 <label className="panel-field"><span>안전재고 <em>필수</em></span><div className="input-unit"><input name="safetyStock" type="number" min="0" defaultValue="5" required /><small>기본 단위</small></div></label>
               </div>
-              <label className="panel-field"><span>묶음 단위</span><input name="bundle" placeholder="예: 1박스 = 10kg" /><small>거래처에서 주문하는 포장 단위를 입력해주세요.</small></label>
+              <label className="panel-field"><span>묶음 단위</span><input name="bundle" placeholder="예: 1팩 = 1,000ml" /><small>거래처에서 주문하는 포장 단위를 입력해주세요.</small></label>
               <label className="panel-field"><span>리드타임 <em>필수</em></span><div className="input-unit"><input name="leadTime" type="number" min="0" defaultValue="1" required /><small>일</small></div><small>주문 후 입고까지 걸리는 기간이에요.</small></label>
               <label className="panel-field"><span>거래처 <em>필수</em></span>
                 <select name="supplier" defaultValue="" required>
@@ -86,11 +86,11 @@ export function ItemsPage() {
 
   return (
     <div className="content item-management">
-      <PageHeading title="품목 관리" description="발주할 품목과 거래 조건을 관리하세요."
+      <PageHeading title="품목 관리" description="발주할 재료(원두, 우유, 컵 등)와 거래 조건을 관리하세요."
         action={<button className="add-item-button" onClick={() => setPanelOpen(true)}><Icon name="plus" size={18} /> 품목 추가</button>} />
       <section className="item-list-card">
         <AsyncView state={items} isEmpty={(list) => list.length === 0}
-          empty={<EmptyState title="등록된 품목이 없어요" description="품목을 추가하면 AI가 발주량을 계산할 수 있어요."
+          empty={<EmptyState title="등록된 품목이 없어요" description="원두, 우유, 컵 같은 재료를 추가하면 AI가 발주량을 계산할 수 있어요."
             action={<button type="button" onClick={() => setPanelOpen(true)}><Icon name="plus" size={16} /> 첫 품목 추가하기</button>} />}>
           {(list) => {
             const keyword = search.toLowerCase();

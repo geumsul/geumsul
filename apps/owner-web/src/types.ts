@@ -15,11 +15,12 @@ export type User = {
 export type Store = {
   id: number;
   name: string;
-  businessType: string;
+  businessType: string; // MVP는 카페만 지원해서 항상 'cafe'
   address: string;
 };
 
-export type StoreInput = Omit<Store, 'id'>;
+/** 매장 등록·수정 때 보내는 값. 업종은 api에서 'cafe'로 고정해서 붙임 */
+export type StoreInput = { name: string; address: string };
 
 /* ---------- 품목 ---------- */
 
@@ -57,6 +58,32 @@ export type InventoryChange = {
   memo: string;
 };
 
+/* ---------- 메뉴 · 레시피 ---------- */
+
+/** 메뉴 한 잔(한 개) 만들 때 드는 재료 */
+export type RecipeLine = {
+  id?: number; // 레시피 줄 id (백엔드 menu_recipes.id). 수정·삭제할 때 씀
+  itemId: number; // 재료 id (백엔드 product_id)
+  itemName: string;
+  unit: string;
+  quantity: number;
+};
+
+export type Menu = {
+  id: number;
+  name: string;
+  category: string;
+  price: number;
+  recipe: RecipeLine[];
+};
+
+export type MenuInput = {
+  name: string;
+  category: string;
+  price: number;
+  recipe: { itemId: number; quantity: number }[];
+};
+
 /* ---------- 판매 업로드 ---------- */
 
 export type SalesUploadFailure = {
@@ -78,6 +105,7 @@ export type SalesUploadResult = {
 
 /* ---------- 발주 초안 ---------- */
 
+// expired(만료)는 백엔드에 있어도 MVP 화면에선 안 보여줌
 export type DraftStatus = 'pending' | 'approved' | 'rejected' | 'expired';
 
 export type DraftSummary = {
@@ -113,7 +141,8 @@ export type DraftDetail = DraftSummary & { items: DraftItem[] };
 
 /* ---------- 발주 · 입고 ---------- */
 
-export type OrderStatus = 'ordered' | 'partial' | 'received';
+// MVP는 부분 입고 없이 발주됨 → 입고 완료 두 단계만 씀
+export type OrderStatus = 'ordered' | 'received';
 
 export type OrderSummary = {
   id: number;
@@ -137,6 +166,7 @@ export type OrderItem = {
 
 export type OrderDetail = OrderSummary & { items: OrderItem[] };
 
+/** 입고 확인. 품목별로 실제 받은 수량 보냄 (발주 수량이랑 다를 수 있음) */
 export type ReceiveInput = {
   items: { orderItemId: number; quantity: number }[];
   memo: string;

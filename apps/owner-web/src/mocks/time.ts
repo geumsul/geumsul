@@ -14,3 +14,25 @@ export function at(days: number, hour = 0, minute = 0) {
 export function day(days: number) {
   return at(days).slice(0, 10);
 }
+
+/** 지금이 더운 철인지 (5~9월). 아이스/따뜻한 음료 비율, 날씨 mock에 씀 */
+export function isWarmSeason() {
+  const month = new Date().getMonth() + 1;
+  return month >= 5 && month <= 9;
+}
+
+/** 내일이 주말인지 (초안은 내일 입고 기준) */
+export function isTomorrowWeekend() {
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return tomorrow.getDay() === 0 || tomorrow.getDay() === 6;
+}
+
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+/** 내일 요일 이름 (예: 수요일) */
+export function tomorrowWeekday() {
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return `${WEEKDAYS[tomorrow.getDay()]}요일`;
+}

@@ -11,7 +11,9 @@ import type { PageKey } from '../layouts/DashboardLayout';
 function SalesLineChart({ sales }: { sales: DashboardSummary['weeklySales'] }) {
   const width = 700, height = 230, left = 52, right = 20, top = 30, bottom = 40;
   const values = sales.map((entry) => entry.amount);
-  const step = 400000; // 눈금 간격 40만원
+  // 눈금 간격: 데이터 범위 보고 10만 / 20만 / 50만 중에 고름
+  const range = Math.max(...values) - Math.min(...values);
+  const step = range <= 300000 ? 100000 : range <= 800000 ? 200000 : 500000;
   const min = Math.max(0, Math.floor(Math.min(...values) / step) * step);
   const max = Math.max(min + step, Math.ceil(Math.max(...values) / step) * step);
   const ticks = Array.from({ length: (max - min) / step + 1 }, (_, index) => min + index * step);
@@ -42,7 +44,7 @@ export function HomePage({ user, onNavigate }: { user: User | null; onNavigate: 
         return <>
           <section className="home-welcome">
             <div><p>{formatDate(today)} {formatWeekday(today)}</p><h1>안녕하세요, {user?.name ?? ''}님</h1><span>오늘 매장 운영에 필요한 내용을 한눈에 확인하세요.</span></div>
-            {data.weather && <div className="weather-chip"><span>{data.weather.summary.includes('비') ? '비' : '맑음'}</span><p>{data.weather.region}<strong>{data.weather.temperature}°C · {data.weather.summary}</strong></p></div>}
+            {/* 날씨 카드는 MVP에서 숨김 (#27) */}
           </section>
           <section className="home-metrics">
             <article className="home-metric draft-metric">
@@ -74,7 +76,7 @@ export function HomePage({ user, onNavigate }: { user: User | null; onNavigate: 
                   {data.shortages.map((item) => <div key={item.itemId}>
                     <span className="shortage-item-icon">{item.name.slice(0, 1)}</span>
                     <div className="shortage-item-name"><strong>{item.name}</strong><small>{item.detail}</small></div>
-                    <div className="shortage-level"><span><small>현재 {item.stock}{item.unit}</small><b>안전재고 {item.safetyStock}{item.unit}</b></span><div><i style={{ width: `${Math.min(100, (item.stock / item.safetyStock) * 100)}%` }} /></div></div>
+                    <div className="shortage-level"><span><small>현재 {formatNumber(item.stock)}{item.unit}</small><b>안전재고 {formatNumber(item.safetyStock)}{item.unit}</b></span><div><i style={{ width: `${Math.min(100, (item.stock / item.safetyStock) * 100)}%` }} /></div></div>
                     <StatusBadge tone="warning">부족</StatusBadge>
                   </div>)}
                 </div>

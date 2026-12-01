@@ -8,25 +8,26 @@ import { PageHeading } from '../components/PageHeading';
 import { ORDER_STATUS_LABEL, OrderStatusBadge, StatusBadge } from '../components/StatusBadge';
 import { AsyncView, EmptyState } from '../components/StateView';
 
-/** 발주 상세 + 입고 처리. 부분 입고 됨 */
+/**
+ * 발주 상세 + 입고 확인
+ * MVP는 부분 입고 없음: 받은 수량 확인하고 한 번에 입고 완료 처리함
+ * 받은 수량 기본값은 발주 수량. 덜 왔으면 고쳐서 기록하면 됨
+ */
 function OrderDetailView({ orderId, onBack, onChanged }: { orderId: number; onBack: () => void; onChanged: () => void }) {
   const order = useAsync(() => ordersApi.get(orderId), [orderId]);
-  const [incoming, setIncoming] = useState<Record<number, number>>({}); // 품목별 이번 입고 수량
+  const [received, setReceived] = useState<Record<number, number>>({}); // 품목별 받은 수량 (안 고치면 발주 수량)
   const [memo, setMemo] = useState('');
   const [notice, setNotice] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  const receive = async (current: OrderDetail) => {
-    const items = Object.entries(incoming).filter(([, quantity]) => quantity > 0).map(([id, quantity]) => ({ orderItemId: Number(id), quantity }));
-    if (items.length === 0) return;
+  const confirm = async (current: OrderDetail) => {
     setSaving(true);
     setError('');
     try {
+      const items = current.items.map((item) => ({ orderItemId: item.id, quantity: received[item.id] ?? item.ordered }));
       order.setData(await ordersApi.receive(current.id, { items, memo }));
-      setIncoming({});
-      setMemo('');
-      setNotice(`${items.length}개 품목 입고 처리가 완료됐어요.`);
+      setNotice('입고 확인이 완료됐어요. 재고에 반영됐어요.');
       onChanged();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '입고 처리하지 못했어요.');
@@ -42,7 +43,8 @@ function OrderDetailView({ orderId, onBack, onChanged }: { orderId: number; onBa
       </section>
       <AsyncView state={order}>
         {(current) => {
-          const inputCount = Object.values(incoming).filter((quantity) => quantity > 0).length;
+          const done = current.status === 'received';
+          const shortCount = current.items.filter((item) => (received[item.id] ?? item.ordered) < item.ordered).length;
           return <>
             <div className="order-detail-title"><div><h1>{current.supplier} 발주 상세</h1><p>발주번호 OF-{current.id} · {formatDate(current.orderedAt)} {formatTime(current.orderedAt)}</p></div><OrderStatusBadge status={current.status} /></div>
             {notice && <div className="receipt-success"><Icon name="check" size={18} /><span>{notice}</span><button onClick={() => setNotice('')} aria-label="안내 닫기"><Icon name="close" size={15} /></button></div>}
@@ -50,27 +52,29 @@ function OrderDetailView({ orderId, onBack, onChanged }: { orderId: number; onBa
               <div><span>거래처</span><strong>{current.supplier}</strong></div><div><span>입고 예정일</span><strong>{formatMonthDay(current.expectedDate)}</strong></div><div><span>발주 품목</span><strong>{current.itemCount}개</strong></div><div><span>총 발주 금액</span><strong>{current.amount.toLocaleString()}원</strong></div>
             </section>
             <section className="receipt-card">
-              <div className="receipt-card-heading"><div><h2>품목별 입고 처리</h2><p>실제로 받은 수량을 입력해주세요. 일부 품목만 먼저 입고 처리할 수 있어요.</p></div><div className="receipt-legend"><span><i /> 입고 완료</span><span><i /> 미입고 수량</span></div></div>
+              <div className="receipt-card-heading"><div><h2>{done ? '입고 내역' : '입고 확인'}</h2><p>{done ? '입고 완료된 발주예요.' : '물건을 받으면 수량을 확인하고 입고 확인을 눌러주세요. 덜 왔으면 받은 수량으로 고쳐주세요.'}</p></div></div>
               {current.items.length === 0 ? <EmptyState title="발주 품목이 없어요" /> : (
                 <table className="receipt-table">
-                  <thead><tr><th>품목명</th><th className="right">발주 수량</th><th className="right">누적 입고</th><th className="right">미입고</th><th>입고 상태</th><th className="right">이번 입고 수량</th></tr></thead>
+                  <thead><tr><th>품목명</th><th className="right">발주 수량</th><th className="right">받은 수량</th><th>상태</th></tr></thead>
                   <tbody>{current.items.map((item) => {
-                    const remaining = Math.max(0, item.ordered - item.received);
-                    const complete = remaining === 0;
-                    return <tr key={item.id} className={complete ? 'received-row' : ''}>
+                    const value = received[item.id] ?? item.ordered;
+                    return <tr key={item.id} className={done ? 'received-row' : ''}>
                       <td><div className="inventory-name"><span>{item.name.slice(0, 1)}</span><div><strong>{item.name}</strong><small>{item.detail}</small></div></div></td>
-                      <td className="right"><strong>{item.ordered} {item.unit}</strong></td>
-                      <td className="right received-count">{item.received} {item.unit}</td>
-                      <td className={`right ${remaining ? 'remaining-count' : ''}`}>{remaining} {item.unit}</td>
-                      <td>{complete ? <StatusBadge tone="success">입고 완료</StatusBadge> : item.received > 0 ? <StatusBadge tone="warning">부분 입고</StatusBadge> : <StatusBadge tone="neutral">미입고</StatusBadge>}</td>
-                      <td className="right"><div className="receipt-input"><input type="number" min="0" max={remaining} step="0.1" value={incoming[item.id] ?? ''} disabled={complete || saving} placeholder="0" onChange={(event) => setIncoming((prev) => ({ ...prev, [item.id]: Math.min(remaining, Number(event.target.value)) }))} /><span>{item.unit}</span></div></td>
+                      <td className="right"><strong>{item.ordered.toLocaleString()} {item.unit}</strong></td>
+                      <td className="right">{done
+                        ? <span className="received-count">{item.received.toLocaleString()} {item.unit}</span>
+                        : <div className={`receipt-input ${value < item.ordered ? 'short' : ''}`}><input type="number" min="0" step="1" value={value} disabled={saving} onChange={(event) => setReceived((prev) => ({ ...prev, [item.id]: Math.max(0, Number(event.target.value)) }))} /><span>{item.unit}</span></div>}
+                      </td>
+                      <td>{done ? <StatusBadge tone="success">입고 완료</StatusBadge> : value < item.ordered ? <StatusBadge tone="warning">덜 받음</StatusBadge> : <StatusBadge tone="neutral">확인 전</StatusBadge>}</td>
                     </tr>;
                   })}</tbody>
                 </table>
               )}
-              <div className="receipt-memo"><label><span>입고 메모 <small>선택</small></span><input value={memo} onChange={(event) => setMemo(event.target.value)} placeholder="예: 우유 2개는 내일 추가 입고 예정" /></label></div>
-              {error && <p className="form-error receipt-error"><Icon name="alert" size={16} />{error}</p>}
-              <div className="receipt-footer"><div><Icon name="alert" size={16} /><p><strong>부분 입고도 가능해요</strong><span>입고되지 않은 수량은 이후에 이어서 처리할 수 있습니다.</span></p></div><p>입고할 품목 <strong>{inputCount}</strong>개</p><button disabled={inputCount === 0 || saving} onClick={() => void receive(current)}><Icon name="check" size={17} /> {saving ? '처리 중...' : '입고 처리'}</button></div>
+              {!done && <>
+                <div className="receipt-memo"><label><span>입고 메모 <small>선택</small></span><input value={memo} onChange={(event) => setMemo(event.target.value)} placeholder="예: 우유 1팩 파손돼서 1팩 덜 받음" /></label></div>
+                {error && <p className="form-error receipt-error"><Icon name="alert" size={16} />{error}</p>}
+                <div className="receipt-footer"><div><Icon name="alert" size={16} /><p><strong>입고 확인하면 재고에 바로 더해져요</strong><span>{shortCount > 0 ? `${shortCount}개 품목을 발주보다 적게 받았어요.` : '받은 수량이 발주 수량과 같아요.'}</span></p></div><button disabled={saving || current.items.length === 0} onClick={() => void confirm(current)}><Icon name="check" size={17} /> {saving ? '처리 중...' : '입고 확인'}</button></div>
+              </>}
             </section>
           </>;
         }}
@@ -79,7 +83,7 @@ function OrderDetailView({ orderId, onBack, onChanged }: { orderId: number; onBa
   );
 }
 
-const FILTERS = ['all', 'ordered', 'partial', 'received'] as const;
+const FILTERS = ['all', 'ordered', 'received'] as const;
 type Filter = (typeof FILTERS)[number];
 
 /** 발주 내역. 날짜별로 묶어서 보여줌 */

@@ -1,4 +1,7 @@
-/** 화면에서 고르는 고정 값들 */
+/** 화면에서 쓰는 고정 값들 */
 
-/** 업종 목록. TODO: 백엔드 업종 코드 정해지면 값 맞추기 */
-export const BUSINESS_TYPES = ['한식', '카페', '분식', '중식', '일식', '양식', '기타'];
+/** MVP는 카페만 지원함. 매장 등록할 때 이 값으로 고정해서 보냄 */
+export const BUSINESS_TYPE = 'cafe';
+
+/** 메뉴 분류 */
+export const MENU_CATEGORIES = ['커피', '논커피', '디저트'];
