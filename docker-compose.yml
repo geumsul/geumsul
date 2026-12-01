@@ -3,8 +3,8 @@
 #   docker compose exec server alembic upgrade head
 #   → http://localhost:8000/docs (API), http://localhost (프론트)
 #
-# EC2 테스트 서버에서는 프론트가 부를 API 주소를 넘겨서 빌드한다:
-#   FRONTEND_API_URL=http://43.202.249.225:8000 docker compose up -d --build
+# EC2 테스트 서버에서는 docker-compose.ec2.yml 을 겹쳐서 실행한다 (DB 는 AWS RDS):
+#   docker compose -f docker-compose.yml -f docker-compose.ec2.yml up -d --build
 #
 # DB 계정은 아래 기본값을 쓰고, 바꾸려면 레포 루트 .env 에 POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB 를 넣는다.
 # server 의 DATABASE_URL 은 이 값으로 자동 고정된다. (server/.env 의 DATABASE_URL 은 무시됨)
