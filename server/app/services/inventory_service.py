@@ -20,7 +20,7 @@ class InventoryService:
                 Inventory,
                 and_(Inventory.product_id == Product.id, Inventory.store_id == store_id),
             )
-            .filter(Product.store_id == store_id)
+            .filter(Product.store_id == store_id, Product.is_active.is_(True))  # 삭제된 품목은 숨김 (#41)
             .order_by(Product.id)
             .all()
         )
