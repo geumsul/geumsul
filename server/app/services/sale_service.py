@@ -6,7 +6,9 @@
 3. 재료 소진량 = (이번 판매 수량 - 이미 저장된 판매 수량) × 레시피 1개당 사용량
    → 같은 파일을 다시 올려도 두 번 차감되지 않고, 수량을 고쳐 올리면 차이만큼만 반영된다.
 4. 재고가 모자란 재료가 있으면 아무것도 저장하지 않는다 (400)
-5. 판매 저장 + 재고 차감 + inventory_logs 기록을 한 번에 commit (실패하면 전부 취소)
+5. 판매 저장 + 재고 차감 + inventory_logs 기록 + 업로드 이력(sales_uploads)을 한 번에 commit (실패하면 전부 취소)
+
+잘못된 줄이 있어 저장하지 않은 업로드도 이력(saved=false)은 남긴다. (#54)
 """
 import csv
 import io
@@ -21,6 +23,7 @@ from app.models.inventory import Inventory
 from app.models.menu import Menu, MenuRecipe
 from app.models.product import Product
 from app.models.sale import Sale
+from app.models.sales_upload import SalesUpload
 from app.schemas.common import format_quantity
 from app.services.inventory_service import InventoryService
 
@@ -35,6 +38,7 @@ REQUIRED_FIELDS = ("sale_date", "menu_name", "quantity")  # revenue 는 없으�
 DATE_FORMATS = ("%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d")
 
 MAX_ERRORS_IN_RESPONSE = 100
+MAX_FILE_NAME_LENGTH = 255
 SALE_CHANGE_TYPE = "SALE"  # inventory_logs.change_type
 
 # 수량 컬럼 numeric(12,3) 범위: 소수 셋째 자리까지, 정수부 9자리
@@ -58,6 +62,32 @@ def _round_quantity(value: Decimal) -> Decimal:
 def _date_range_text(dates: list[date]) -> str:
     start, end = min(dates), max(dates)
     return start.isoformat() if start == end else f"{start.isoformat()}~{end.isoformat()}"
+
+
+def _failure(line_no: int, content: str, reason: str, hint: str) -> dict:
+    return {"row": line_no, "content": content, "reason": reason, "hint": hint}
+
+
+def _clean_file_name(file_name: str | None) -> str:
+    """경로가 붙어 오면 파일 이름만 남기고 길이를 자른다."""
+    name = (file_name or "").replace("\\", "/").split("/")[-1].strip() or "sales.csv"
+    return name[:MAX_FILE_NAME_LENGTH]
+
+
+def _upload_result(upload: SalesUpload, message: str, created: int, updated: int, failures: list[dict]) -> dict:
+    return {
+        "id": upload.id,
+        "file_name": upload.file_name,
+        "uploaded_at": upload.uploaded_at,
+        "saved": upload.saved,
+        "total": upload.total,
+        "success": upload.success,
+        "failed": upload.failed,
+        "message": message,
+        "created": created,
+        "updated": updated,
+        "failures": failures[:MAX_ERRORS_IN_RESPONSE],
+    }
 
 
 class SaleService:
@@ -97,7 +127,8 @@ class SaleService:
         return column_of
 
     @staticmethod
-    def process_csv_upload(db: Session, store_id: int, file_content: str) -> dict:
+    def process_csv_upload(db: Session, store_id: int, file_name: str | None, file_content: str) -> dict:
+        file_name = _clean_file_name(file_name)
         reader = csv.DictReader(io.StringIO(file_content))
         column_of = SaleService._map_columns(reader.fieldnames)
 
@@ -113,7 +144,7 @@ class SaleService:
 
         # ---------- 1. 줄 단위 검증 + 같은 (메뉴, 날짜) 합산 ----------
         aggregated: dict[tuple[int, date], dict[str, Decimal | int]] = {}
-        errors: list[dict] = []
+        errors: list[dict] = []  # 잘못된 줄 (row, content, reason, hint)
         total_rows = 0
 
         for raw in reader:
@@ -123,6 +154,7 @@ class SaleService:
                 if key is None:  # 헤더보다 칸이 많은 줄의 남는 값은 무시
                     continue
                 row[key.strip()] = (value or "").strip()
+            content = ",".join(row.values())  # 실패 시 보여줄 원래 줄 내용
 
             if not any(row.values()):  # 완전히 빈 줄은 건너뜀 (실패로 세지 않음)
                 continue
@@ -130,7 +162,7 @@ class SaleService:
 
             menu_name = row.get(column_of["menu_name"], "")
             if not menu_name:
-                errors.append({"row": line_no, "reason": "메뉴 이름이 비어 있습니다."})
+                errors.append(_failure(line_no, content, "메뉴 이름이 비어 있습니다.", "메뉴명 칸을 채워주세요."))
                 continue
 
             revenue_text = row.get(column_of["revenue"], "") if "revenue" in column_of else ""
@@ -140,10 +172,12 @@ class SaleService:
                 revenue = int(revenue_text.replace(",", "")) if revenue_text else None
             # Decimal("abc") 는 ValueError 가 아니라 InvalidOperation 을 낸다
             except (ValueError, InvalidOperation):
-                errors.append({
-                    "row": line_no,
-                    "reason": "형식 오류 (판매일자는 YYYY-MM-DD, 판매수량은 숫자, 판매금액은 정수)",
-                })
+                errors.append(_failure(
+                    line_no,
+                    content,
+                    "형식이 잘못되었습니다.",
+                    "판매일자는 2026-11-30, 판매수량은 숫자, 판매금액은 정수(쉼표 가능)로 입력해주세요.",
+                ))
                 continue
 
             # NaN·Infinity, 범위 초과, 소수 넷째 자리 이상은 DB 에 그대로 넣을 수 없으므로 실패 처리
@@ -152,19 +186,25 @@ class SaleService:
                 or abs(quantity) >= QUANTITY_LIMIT
                 or quantity != quantity.quantize(QUANTITY_STEP)
             ):
-                errors.append({"row": line_no, "reason": "수량은 소수 셋째 자리까지, 10억 미만으로 입력해주세요."})
+                errors.append(_failure(
+                    line_no, content, "판매수량 범위를 벗어났습니다.", "소수 셋째 자리까지, 10억 미만으로 입력해주세요."
+                ))
                 continue
 
             if quantity < 0 or (revenue is not None and revenue < 0):
-                errors.append({"row": line_no, "reason": "수량과 판매금액은 0 이상이어야 합니다."})
+                errors.append(_failure(
+                    line_no, content, "판매수량이나 판매금액이 음수입니다.", "0 이상으로 입력해주세요."
+                ))
                 continue
 
             menu = menu_by_name.get(menu_name)
             if not menu:
-                errors.append({
-                    "row": line_no,
-                    "reason": f"등록되지 않은 메뉴입니다. (메뉴명={menu_name}) 메뉴 관리에서 먼저 등록해주세요.",
-                })
+                errors.append(_failure(
+                    line_no,
+                    content,
+                    f"등록되지 않은 메뉴입니다. (메뉴명={menu_name})",
+                    "메뉴 관리에서 먼저 등록하거나, POS 메뉴 이름과 똑같이 맞춰주세요.",
+                ))
                 continue
 
             # 판매금액이 비어 있으면 메뉴 가격 × 수량 (가격도 없으면 0)
@@ -177,17 +217,26 @@ class SaleService:
             aggregated[key]["quantity"] += quantity
             aggregated[key]["revenue"] += revenue
 
-        # 잘못된 줄이 하나라도 있으면 판매도 재고도 하나도 바꾸지 않는다
+        # 잘못된 줄이 하나라도 있으면 판매도 재고도 하나도 바꾸지 않는다 (이력만 남김)
         if errors:
-            return {
-                "message": "잘못된 줄이 있어 아무것도 저장하지 않았습니다. 고친 뒤 파일 전체를 다시 올려주세요.",
-                "saved": False,
-                "total_rows": total_rows,
-                "created": 0,
-                "updated": 0,
-                "failed": len(errors),
-                "errors": errors[:MAX_ERRORS_IN_RESPONSE],
-            }
+            upload = SalesUpload(
+                store_id=store_id,
+                file_name=file_name,
+                saved=False,
+                total=total_rows,
+                success=0,
+                failed=len(errors),
+            )
+            db.add(upload)
+            db.commit()
+            db.refresh(upload)
+            return _upload_result(
+                upload,
+                "잘못된 줄이 있어 아무것도 저장하지 않았습니다. 고친 뒤 파일 전체를 다시 올려주세요.",
+                0,
+                0,
+                errors,
+            )
 
         # ---------- 2. 기존 판매와 비교해서 재료 소진량 계산 ----------
         existing_by_key: dict[tuple[int, date], Sale] = {}
@@ -246,7 +295,16 @@ class SaleService:
         # ---------- 4. 판매 저장 + 재고 차감 + 이력 기록 (한 번에 commit) ----------
         created = updated = 0
         notes = f"판매 업로드 ({_date_range_text([d for _, d in aggregated])})" if aggregated else None
+        upload = SalesUpload(
+            store_id=store_id,
+            file_name=file_name,
+            saved=True,
+            total=total_rows,
+            success=total_rows,
+            failed=0,
+        )
         try:
+            db.add(upload)
             for key, data in aggregated.items():
                 existing = existing_by_key.get(key)
                 if existing:
@@ -274,15 +332,19 @@ class SaleService:
             db.rollback()
             raise
 
-        return {
-            "message": "판매 데이터 업로드가 완료되었습니다.",
-            "saved": True,
-            "total_rows": total_rows,
-            "created": created,
-            "updated": updated,
-            "failed": 0,
-            "errors": [],
-        }
+        db.refresh(upload)
+        return _upload_result(upload, "판매 데이터 업로드가 완료되었습니다.", created, updated, [])
+
+    @staticmethod
+    def get_uploads(db: Session, store_id: int, limit: int = 20) -> list[SalesUpload]:
+        """내 매장 업로드 이력 (최신순)."""
+        return (
+            db.query(SalesUpload)
+            .filter(SalesUpload.store_id == store_id)
+            .order_by(SalesUpload.id.desc())
+            .limit(limit)
+            .all()
+        )
 
     @staticmethod
     def get_sales(

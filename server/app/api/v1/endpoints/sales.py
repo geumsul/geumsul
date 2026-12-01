@@ -5,7 +5,7 @@ from typing import List, Optional
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile, status
 
 from app.api.deps import CurrentStore, DbSession
-from app.schemas.sale import SaleResponse, SaleUploadResult
+from app.schemas.sale import SaleResponse, SaleUploadResult, SalesUploadHistory
 from app.services.sale_service import SaleService
 
 router = APIRouter()
@@ -24,8 +24,10 @@ def upload_sales_csv(store: CurrentStore, db: DbSession, file: UploadFile = File
         2026-11-30,아메리카노,42,189000
     - 파일 안에 같은 (메뉴, 날짜)가 여러 줄이면 합산
     - 이미 저장된 (메뉴, 날짜)는 이번 값으로 덮어쓰고, 재고는 **차이만큼만** 반영 (재업로드해도 두 번 차감 X)
-    - 없는 메뉴·잘못된 줄이 하나라도 있으면 아무것도 저장하지 않음 (saved=false, errors 에 줄 번호와 이유)
+    - 없는 메뉴·잘못된 줄이 하나라도 있으면 아무것도 저장하지 않음
+      (saved=false, failures 에 줄 번호·원래 내용·이유·고치는 법)
     - 재고가 모자란 재료가 있으면 400, 아무것도 저장하지 않음
+    - 응답의 id 는 업로드 이력 id (GET /sales/uploads 에 같은 값이 나옴)
     """
     if not file.filename or not file.filename.lower().endswith(".csv"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="CSV 파일만 업로드 가능합니다.")
@@ -35,7 +37,17 @@ def upload_sales_csv(store: CurrentStore, db: DbSession, file: UploadFile = File
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="파일 크기는 5MB 이하여야 합니다.")
 
     text = SaleService.decode_csv(content)
-    return SaleService.process_csv_upload(db, store.id, text)
+    return SaleService.process_csv_upload(db, store.id, file.filename, text)
+
+
+@router.get("/uploads", response_model=List[SalesUploadHistory])
+def get_upload_history(
+    store: CurrentStore,
+    db: DbSession,
+    limit: int = Query(default=20, ge=1, le=100, description="가져올 개수 (최신순)"),
+):
+    """판매 CSV 업로드 이력 (최신순). 저장하지 않은 업로드(saved=false)도 포함."""
+    return SaleService.get_uploads(db, store.id, limit)
 
 
 @router.get("/", response_model=List[SaleResponse])

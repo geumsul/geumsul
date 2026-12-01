@@ -3,6 +3,7 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict
 
+from app.models.enums import ProductUnit
 from app.schemas.common import Quantity
 
 OrderStatus = Literal["ORDERED", "DELIVERED"]
@@ -16,6 +17,15 @@ class OrderItemResponse(BaseModel):
     product_id: int
     quantity: Quantity
 
+    # ---- 프론트 표시용 (#54) ----
+    product_name: Optional[str] = None
+    unit: Optional[ProductUnit] = None
+    supplier_id: Optional[int] = None
+    supplier_name: Optional[str] = None
+    unit_price: Optional[int] = None      # 묶음 1개 가격 (원)
+    pack_size: Optional[Quantity] = None  # 묶음 1개에 든 기본 단위 수량
+    amount: Optional[int] = None          # 금액 = 수량 ÷ pack_size × unit_price (단가 없으면 null)
+
 
 class OrderResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -25,4 +35,6 @@ class OrderResponse(BaseModel):
     draft_id: Optional[int] = None   # 이 발주를 만든 초안
     status: str                      # ORDERED(발주완료) / DELIVERED(입고완료)
     created_at: datetime
+    item_count: int = 0                    # 품목 수 (#54)
+    total_amount: Optional[int] = None     # 합계 금액 (#54)
     items: List[OrderItemResponse] = []
