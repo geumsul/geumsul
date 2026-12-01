@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import auth, health, products, stores, suppliers, users, inventory, sales, order_drafts, orders, dashboard, alerts
+from app.api.v1.endpoints import auth, health, menus, products, stores, suppliers, users, inventory, sales, order_drafts, orders, dashboard, alerts
 
 api_router = APIRouter()
 
@@ -18,3 +18,4 @@ api_router.include_router(order_drafts.router, prefix="/order-drafts", tags=["or
 api_router.include_router(orders.router, prefix="/orders", tags=["orders"]) # 하단 라우터 등록
 api_router.include_router(dashboard.router, prefix="/dashboard", tags=["dashboard"]) # 하단 등록
 api_router.include_router(alerts.router, prefix="/alerts", tags=["alerts"])
+api_router.include_router(menus.router, prefix="/menus", tags=["menus"])
