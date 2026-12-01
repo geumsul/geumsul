@@ -9,6 +9,7 @@ from app.models.user import User, UserRole
 from app.models.store import Store
 from app.models.supplier import Supplier
 from app.models.product import Product
+from app.models.menu import Menu, MenuRecipe
 from app.models.inventory import Inventory, InventoryLog
 from app.models.sale import Sale
 from app.models.order_draft import OrderDraft, OrderDraftItem
@@ -22,6 +23,8 @@ __all__ = [
     "Store",
     "Supplier",
     "Product",
+    "Menu",
+    "MenuRecipe",
     "Inventory",
     "InventoryLog",
     "Sale",
