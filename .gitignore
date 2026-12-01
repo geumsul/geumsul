@@ -15,6 +15,7 @@ ai-module/models/*.h5
 ai-module/data/raw/*
 ai-module/data/processed/*
 !ai-module/data/raw/.gitkeep
+!ai-module/data/raw/sample_sales.csv
 !ai-module/data/processed/.gitkeep
 
 # 환경변수
