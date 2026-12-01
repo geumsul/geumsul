@@ -14,12 +14,19 @@ def receive(client, headers, product_id, amount, notes=None):
     return client.post("/api/v1/inventory/receive", json=body, headers=headers)
 
 
-def adjust(client, headers, product_id, amount, change_type="ADJUST"):
+def adjust(client, headers, product_id, amount, change_type="DISCARD"):
     return client.post(
         "/api/v1/inventory/adjust",
         json={"product_id": product_id, "amount": amount, "change_type": change_type},
         headers=headers,
     )
+
+
+def stocktake(client, headers, product_id, actual_quantity, notes=None):
+    body = {"product_id": product_id, "actual_quantity": actual_quantity}
+    if notes is not None:
+        body["notes"] = notes
+    return client.post("/api/v1/inventory/stocktake", json=body, headers=headers)
 
 
 def stock_of(client, headers, product_id) -> dict:
@@ -98,31 +105,116 @@ def test_receive_other_store_product(client):
     assert stock_of(client, b, b_pid)["quantity"] == 0
 
 
-# ---------- 실사 조정 / 폐기 ----------
+# ---------- 실사 (실제 수량 입력, #31) ----------
 
-def test_adjust_plus_and_minus(client):
+def test_stocktake_sets_actual_quantity_and_logs_difference(client):
+    headers = owner_with_store(client)
+    pid = create_product(client, headers)
+    receive(client, headers, pid, 1000)
+
+    res = stocktake(client, headers, pid, 850, notes="주간 실사")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["before_quantity"] == 1000
+    assert body["actual_quantity"] == 850
+    assert body["difference"] == -150
+    assert body["current_quantity"] == 850
+    assert stock_of(client, headers, pid)["quantity"] == 850
+
+    log = client.get(f"/api/v1/inventory/logs?product_id={pid}", headers=headers).json()[0]  # 최신
+    assert (log["change_type"], log["amount"], log["after_quantity"]) == ("ADJUST", -150, 850)
+    assert log["notes"] == "실사: 장부 1000 → 실제 850 (주간 실사)"
+
+
+def test_stocktake_more_than_book(client):
+    """실제가 장부보다 많으면 + 로 반영된다."""
     headers = owner_with_store(client)
     pid = create_product(client, headers)
     receive(client, headers, pid, 10)
 
-    assert adjust(client, headers, pid, 2).json()["current_quantity"] == 12
-    assert adjust(client, headers, pid, -4).json()["current_quantity"] == 8
+    body = stocktake(client, headers, pid, 12.5).json()
+    assert body["difference"] == 2.5 and body["current_quantity"] == 12.5
 
+
+def test_stocktake_never_received_product(client):
+    """한 번도 입고 안 된 품목(장부 0)도 실사로 재고를 잡을 수 있다."""
+    headers = owner_with_store(client)
+    pid = create_product(client, headers)
+
+    body = stocktake(client, headers, pid, 30).json()
+    assert body["before_quantity"] == 0 and body["difference"] == 30
+    assert stock_of(client, headers, pid)["quantity"] == 30
+
+
+def test_stocktake_to_zero(client):
+    headers = owner_with_store(client)
+    pid = create_product(client, headers)
+    receive(client, headers, pid, 7)
+
+    body = stocktake(client, headers, pid, 0).json()
+    assert body["difference"] == -7 and body["current_quantity"] == 0
+
+
+def test_stocktake_same_quantity_still_logged(client):
+    """차이가 0 이어도 실사한 기록은 남는다."""
+    headers = owner_with_store(client)
+    pid = create_product(client, headers)
+    receive(client, headers, pid, 10)
+
+    body = stocktake(client, headers, pid, 10).json()
+    assert body["difference"] == 0 and body["current_quantity"] == 10
+
+    logs = client.get(f"/api/v1/inventory/logs?product_id={pid}", headers=headers).json()
+    assert [(l["change_type"], l["amount"]) for l in logs] == [("ADJUST", 0), ("RECEIVE", 10)]
+
+
+def test_stocktake_invalid_input(client):
+    headers = owner_with_store(client)
+    pid = create_product(client, headers)
+    receive(client, headers, pid, 10)
+
+    assert stocktake(client, headers, pid, -1).status_code == 422        # 음수
+    assert stocktake(client, headers, pid, 1.2345).status_code == 422    # 소수 넷째 자리
+    assert stocktake(client, headers, pid, "abc").status_code == 422     # 숫자 아님
+    res = client.post("/api/v1/inventory/stocktake", json={"product_id": pid}, headers=headers)
+    assert res.status_code == 422                                        # 수량 없음
+
+    assert stock_of(client, headers, pid)["quantity"] == 10
+    assert len(client.get(f"/api/v1/inventory/logs?product_id={pid}", headers=headers).json()) == 1
+
+
+def test_stocktake_other_store_product(client):
+    a = owner_with_store(client, email="a@geumsul.com")
+    b = owner_with_store(client, email="b@geumsul.com")
+    b_pid = create_product(client, b)
+    receive(client, b, b_pid, 10)
+
+    assert stocktake(client, a, b_pid, 0).status_code == 404
+    assert stock_of(client, b, b_pid)["quantity"] == 10
+
+
+def test_stocktake_requires_token(client):
+    res = client.post("/api/v1/inventory/stocktake", json={"product_id": 1, "actual_quantity": 1})
+    assert res.status_code == 401
+
+
+# ---------- 폐기 ----------
 
 def test_discard_must_be_negative(client):
     headers = owner_with_store(client)
     pid = create_product(client, headers)
     receive(client, headers, pid, 10)
 
-    assert adjust(client, headers, pid, 3, change_type="DISCARD").status_code == 422
-    res = adjust(client, headers, pid, -3, change_type="DISCARD")
+    assert adjust(client, headers, pid, 3).status_code == 422
+    res = adjust(client, headers, pid, -3)
     assert res.status_code == 200 and res.json()["current_quantity"] == 7
 
 
 def test_adjust_invalid_input(client):
     headers = owner_with_store(client)
     pid = create_product(client, headers)
-    assert adjust(client, headers, pid, 0).status_code == 422                      # 0 변동
+    assert adjust(client, headers, pid, 0).status_code == 422                          # 0 변동
+    assert adjust(client, headers, pid, -1, change_type="ADJUST").status_code == 422   # 실사는 /stocktake 로
     assert adjust(client, headers, pid, -1, change_type="RECEIVE").status_code == 422  # 허용 안 된 유형
     assert adjust(client, headers, pid, -1, change_type="LOST").status_code == 422
 
