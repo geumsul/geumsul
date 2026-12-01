@@ -47,12 +47,12 @@ docker compose exec server alembic upgrade head   # DB 테이블 최신화
 레포 루트에서 실행합니다. 프론트가 부를 API 주소를 넘겨서 빌드합니다.
 
 ```bash
-FRONTEND_API_URL=http://geumsul.duckdns.org:8000 docker compose up -d --build
+FRONTEND_API_URL=http://43.202.249.225:8000 docker compose up -d --build
 docker compose exec server alembic upgrade head
 ```
 
-- 프론트: http://geumsul.duckdns.org / API: http://geumsul.duckdns.org:8000/docs
-- `server/.env`의 `CORS_ORIGINS`에 `http://geumsul.duckdns.org`가 있어야 합니다.
+- 프론트: http://43.202.249.225 / API: http://43.202.249.225:8000/docs
+- `server/.env`의 `CORS_ORIGINS`에 `http://43.202.249.225`가 있어야 합니다.
 - EC2 보안그룹 인바운드에 80, 8000 포트가 열려 있어야 합니다.
 
 ## 핵심 AI 기술
