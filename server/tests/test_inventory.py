@@ -2,7 +2,7 @@ from tests.utils import auth_headers, owner_with_store
 
 
 def create_product(client, headers, name="양파", safety_stock=5) -> int:
-    res = client.post("/api/v1/products/", json={"name": name, "unit": "kg", "safety_stock": safety_stock}, headers=headers)
+    res = client.post("/api/v1/products/", json={"name": name, "unit": "g", "safety_stock": safety_stock}, headers=headers)
     assert res.status_code == 201, res.text
     return res.json()["id"]
 
@@ -38,7 +38,7 @@ def test_unreceived_product_is_listed_as_zero(client):
     assert item["quantity"] == 0
     assert item["is_low_stock"] is True
     assert item["last_updated"] is None
-    assert item["product_name"] == "양파" and item["unit"] == "kg"
+    assert item["product_name"] == "양파" and item["unit"] == "g"
 
 
 def test_low_only_filter(client):

@@ -1,6 +1,7 @@
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.models.enums import ProductCategory
 from app.models.menu import MenuRecipe
 from app.models.product import Product
 from app.models.supplier import Supplier
@@ -34,8 +35,11 @@ class ProductService:
         return product
 
     @staticmethod
-    def get_products(db: Session, store_id: int) -> list[Product]:
-        return db.query(Product).filter(Product.store_id == store_id).order_by(Product.id).all()
+    def get_products(db: Session, store_id: int, category: ProductCategory | None = None) -> list[Product]:
+        query = db.query(Product).filter(Product.store_id == store_id)
+        if category is not None:
+            query = query.filter(Product.category == category)
+        return query.order_by(Product.id).all()
 
     @staticmethod
     def get_product(db: Session, store_id: int, product_id: int) -> Product:

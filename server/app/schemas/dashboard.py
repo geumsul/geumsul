@@ -3,13 +3,14 @@ from typing import List, Optional
 
 from pydantic import BaseModel
 
+from app.models.enums import ProductUnit
 from app.schemas.common import Quantity
 
 
 class LowStockItem(BaseModel):
     product_id: int
     product_name: str
-    unit: Optional[str] = None
+    unit: Optional[ProductUnit] = None
     quantity: Quantity
     safety_stock: Quantity
 

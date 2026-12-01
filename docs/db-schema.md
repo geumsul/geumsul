@@ -76,16 +76,19 @@ orders 1 ── N order_items
 
 ## products — 품목
 
-| 컬럼            | 타입          | NULL | 기본값 | 설명                                          |
-| --------------- | ------------- | ---- | ------ | --------------------------------------------- |
-| id              | integer       | N    |        | PK                                            |
-| store_id        | integer       | N    |        | 매장. FK → `stores.id` **ON DELETE RESTRICT** |
-| supplier_id     | integer       | Y    |        | 거래처 ⚠️ FK 없음                             |
-| name            | varchar       | N    |        | 품목명 (index)                                |
-| unit            | varchar       | Y    |        | 단위 (kg, box, ea)                            |
-| safety_stock    | numeric(12,3) | Y    | 0      | 안전재고                                      |
-| lead_time       | integer       | Y    | 1      | 리드타임 (발주 후 도착까지 일수)              |
-| expiration_date | integer       | Y    |        | 유통기한 **일수** (날짜 아님)                 |
+| 컬럼            | 타입                | NULL | 기본값 | 설명                                                                                                                    |
+| --------------- | ------------------- | ---- | ------ | ----------------------------------------------------------------------------------------------------------------------- |
+| id              | integer             | N    |        | PK                                                                                                                      |
+| store_id        | integer             | N    |        | 매장. FK → `stores.id` **ON DELETE RESTRICT**                                                                           |
+| supplier_id     | integer             | Y    |        | 거래처 ⚠️ FK 없음                                                                                                       |
+| name            | varchar             | N    |        | 품목명 (index)                                                                                                          |
+| unit            | varchar(10) + CHECK | Y    |        | 기본 단위 `g` / `ml` / `ea`(개). 재고·레시피 수량 기준 (native_enum=False)                                              |
+| category        | varchar(20) + CHECK | Y    |        | `bean` 원두 / `dairy` 유제품 / `syrup` 시럽·소스 / `powder` 파우더 / `bakery` 베이커리 / `supply` 일회용품 / `etc` 기타 |
+| unit_price      | integer             | Y    |        | 단가 (원) — 묶음 1개 가격                                                                                               |
+| pack_size       | numeric(12,3)       | Y    |        | 묶음 1개에 든 기본 단위 수량 (예: 원두 1kg 봉지 → 1000)                                                                 |
+| safety_stock    | numeric(12,3)       | Y    | 0      | 안전재고                                                                                                                |
+| lead_time       | integer             | Y    | 1      | 리드타임 (발주 후 도착까지 일수)                                                                                        |
+| expiration_date | integer             | Y    |        | 유통기한 **일수** (날짜 아님)                                                                                           |
 
 ⚠️ `is_active` 없음 — 물리 삭제 방식
 
@@ -259,17 +262,18 @@ orders 1 ── N order_items
 
 ## 마이그레이션 이력
 
-| 순서 | revision       | 내용                                                                              |
-| ---- | -------------- | --------------------------------------------------------------------------------- |
-| 1    | `a5dcb97f04a5` | 초기 스키마 (전체 테이블 생성)                                                    |
-| 2    | `df87efaf1c1c` | `suppliers.store_id` 추가 (FK → stores)                                           |
-| 3    | `2ab0f0a8c57e` | `order_draft_item_logs` 테이블 추가                                               |
-| 4    | `0bc5cb6c37a0` | `orders.draft_id` 추가 (unique, FK → order_drafts)                                |
-| 5    | `5371f5788c17` | 수량 컬럼 12개 integer → `numeric(12,3)` (downgrade 시 소수점 반올림 손실)        |
-| 6    | `d8b2bb64c1b7` | 매장 소유 테이블 8개 `store_id` FK 추가 (ON DELETE RESTRICT, 고아 행 있으면 실패) |
-| 7    | `369a2ff64e42` | `menus`, `menu_recipes` 추가 (#28)                                                |
-| 8    | `7de57870f855` | `model_versions`, `forecasts` 추가 (#36)                                          |
-| 9    | `279cb109eafe` | `menus.category` 추가 (#57) — **현재 head**                                       |
+| 순서 | revision       | 내용                                                                                                |
+| ---- | -------------- | --------------------------------------------------------------------------------------------------- |
+| 1    | `a5dcb97f04a5` | 초기 스키마 (전체 테이블 생성)                                                                      |
+| 2    | `df87efaf1c1c` | `suppliers.store_id` 추가 (FK → stores)                                                             |
+| 3    | `2ab0f0a8c57e` | `order_draft_item_logs` 테이블 추가                                                                 |
+| 4    | `0bc5cb6c37a0` | `orders.draft_id` 추가 (unique, FK → order_drafts)                                                  |
+| 5    | `5371f5788c17` | 수량 컬럼 12개 integer → `numeric(12,3)` (downgrade 시 소수점 반올림 손실)                          |
+| 6    | `d8b2bb64c1b7` | 매장 소유 테이블 8개 `store_id` FK 추가 (ON DELETE RESTRICT, 고아 행 있으면 실패)                   |
+| 7    | `369a2ff64e42` | `menus`, `menu_recipes` 추가 (#28)                                                                  |
+| 8    | `7de57870f855` | `model_versions`, `forecasts` 추가 (#36)                                                            |
+| 9    | `071d03741276` | `products`에 `unit` 제한(g/ml/ea), `category`, `unit_price`, `pack_size` 추가 (#30)                 |
+| 10   | `279cb109eafe` | `menus.category` 추가 (#57) — **현재 head**                                                         |
 
 ## 규칙과 다른 점 (리팩터 예정)
 

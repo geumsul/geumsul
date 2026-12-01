@@ -3,6 +3,7 @@ from typing import Annotated, List, Optional
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
 
+from app.models.enums import ProductUnit
 from app.schemas.common import Quantity
 
 # 레시피 사용량: 0 보다 커야 함 (예: 원두 18g, 시럽 7.5ml)
@@ -71,7 +72,7 @@ class RecipeItemResponse(BaseModel):
     id: int
     product_id: int
     product_name: str
-    unit: Optional[str] = None
+    unit: Optional[ProductUnit] = None
     quantity: Quantity
 
 

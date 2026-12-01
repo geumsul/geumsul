@@ -1,14 +1,21 @@
 from decimal import Decimal
-from typing import Optional
+from typing import Annotated, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.models.enums import ProductCategory, ProductUnit
 from app.schemas.common import Quantity
+
+# 묶음 단위: 0 보다 커야 함 (예: 1000 = 1kg 봉지, 6 = 컵 6개 묶음)
+PackSize = Annotated[Quantity, Field(gt=0)]
 
 
 class ProductBase(BaseModel):
     name: str = Field(min_length=1, max_length=100)
-    unit: Optional[str] = None                          # 단위 (kg, box, ea)
+    unit: Optional[ProductUnit] = None                  # 기본 단위 (g / ml / ea)
+    category: Optional[ProductCategory] = None          # 카테고리
+    unit_price: Optional[int] = Field(default=None, ge=0)  # 단가(원) — 묶음 1개 가격
+    pack_size: Optional[PackSize] = None                # 묶음 1개에 든 기본 단위 수량
     safety_stock: Quantity = Field(default=Decimal("0"), ge=0)  # 안전재고 (기본값은 검증을 안 거치므로 Decimal 로)
     lead_time: int = Field(default=1, ge=0)             # 리드타임(일)
     expiration_date: Optional[int] = Field(default=None, ge=0)  # 유통기한(일)
@@ -21,7 +28,10 @@ class ProductCreate(ProductBase):
 
 class ProductUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=100)
-    unit: Optional[str] = None
+    unit: Optional[ProductUnit] = None
+    category: Optional[ProductCategory] = None
+    unit_price: Optional[int] = Field(default=None, ge=0)
+    pack_size: Optional[PackSize] = None
     safety_stock: Optional[Quantity] = Field(default=None, ge=0)
     lead_time: Optional[int] = Field(default=None, ge=0)
     expiration_date: Optional[int] = Field(default=None, ge=0)
@@ -33,3 +43,14 @@ class ProductResponse(ProductBase):
 
     id: int
     store_id: int
+
+
+class OptionItem(BaseModel):
+    value: str   # API 로 보내는 값 (예: "ea")
+    label: str   # 화면에 보여줄 이름 (예: "개")
+
+
+class ProductOptionsResponse(BaseModel):
+    """품목 등록 화면의 선택지 (단위, 카테고리)."""
+    units: List[OptionItem]
+    categories: List[OptionItem]
