@@ -5,6 +5,7 @@ from prophet import Prophet
 
 
 def to_numeric_qty(val: float) -> Decimal:
+    # 팀 DB 규칙: 수량은 numeric(12, 3) 기준에 맞춰 소수점 3자리 Decimal로 변환
     return Decimal(str(max(0.0, val))).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
 
 
