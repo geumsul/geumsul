@@ -6,7 +6,7 @@
 - 값 예시: 커피 / 논커피 / 디저트 — 카페마다 분류가 달라 enum 이 아닌 자유 입력
 
 Revision ID: 279cb109eafe
-Revises: 7de57870f855
+Revises: 071d03741276
 Create Date: 2026-12-01 18:00:00
 
 """
@@ -18,7 +18,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = '279cb109eafe'
-down_revision: Union[str, Sequence[str], None] = '7de57870f855'
+down_revision: Union[str, Sequence[str], None] = '071d03741276'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
