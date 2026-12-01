@@ -10,6 +10,8 @@ from app.schemas.inventory import (
     InventoryLogResponse,
     InventoryReceive,
     InventoryResponse,
+    InventoryStocktake,
+    InventoryStocktakeResult,
 )
 from app.services.inventory_service import InventoryService
 
@@ -44,8 +46,18 @@ def receive_inventory(data: InventoryReceive, store: CurrentStore, db: DbSession
     return {"message": "입고 처리되었습니다.", "product_id": inv.product_id, "current_quantity": inv.quantity}
 
 
+@router.post("/stocktake", response_model=InventoryStocktakeResult)
+def stocktake_inventory(data: InventoryStocktake, store: CurrentStore, db: DbSession):
+    """재고 실사. 실제로 센 수량(actual_quantity)을 보내면 재고를 그 값으로 맞추고,
+    차이(실제 - 장부)를 inventory_logs 에 ADJUST 로 남긴다.
+
+    예) 장부 1000g, 실제 850g → difference -150, 재고 850
+    """
+    return InventoryService.stocktake(db, store.id, data)
+
+
 @router.post("/adjust", response_model=InventoryChangeResult)
 def adjust_inventory(data: InventoryAdjust, store: CurrentStore, db: DbSession):
-    """실사 조정(ADJUST, +/-) 또는 폐기(DISCARD, 음수)."""
+    """폐기(DISCARD). amount 는 음수 (예: -3). 실사는 POST /inventory/stocktake 를 사용."""
     inv = InventoryService.adjust_inventory(db, store.id, data)
-    return {"message": "재고 조정이 완료되었습니다.", "product_id": inv.product_id, "current_quantity": inv.quantity}
+    return {"message": "폐기 처리되었습니다.", "product_id": inv.product_id, "current_quantity": inv.quantity}

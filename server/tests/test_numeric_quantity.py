@@ -64,7 +64,7 @@ def test_negative_stock_message_has_no_trailing_zeros(client):
 
     res = client.post(
         "/api/v1/inventory/adjust",
-        json={"product_id": pid, "amount": -2, "change_type": "ADJUST"},
+        json={"product_id": pid, "amount": -2, "change_type": "DISCARD"},
         headers=headers,
     )
     assert res.status_code == 400
