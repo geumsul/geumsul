@@ -58,15 +58,17 @@ def test_drafts_and_orders_counts(client):
 
 def test_today_sales_revenue(client):
     headers = owner_with_store(client)
-    pid = create_product(client, headers, "양파", safety_stock=0)
+    res = client.post("/api/v1/menus/", json={"name": "아메리카노", "price": 1000}, headers=headers)
+    assert res.status_code == 201, res.text
     today = today_kst()
     yesterday = today - timedelta(days=1)
     csv_text = (
-        "product_id,sale_date,quantity,revenue\n"
-        f"{pid},{today.isoformat()},3,3000\n"
-        f"{pid},{yesterday.isoformat()},9,9000\n"
+        "sale_date,menu_name,quantity,revenue\n"
+        f"{today.isoformat()},아메리카노,3,3000\n"
+        f"{yesterday.isoformat()},아메리카노,9,9000\n"
     )
-    client.post("/api/v1/sales/upload", files={"file": ("s.csv", csv_text.encode(), "text/csv")}, headers=headers)
+    res = client.post("/api/v1/sales/upload", files={"file": ("s.csv", csv_text.encode(), "text/csv")}, headers=headers)
+    assert res.json()["saved"] is True
 
     assert client.get(URL, headers=headers).json()["today_sales_revenue"] == 3000
 

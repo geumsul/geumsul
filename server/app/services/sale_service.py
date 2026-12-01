@@ -1,20 +1,63 @@
+"""판매 업로드 — 메뉴 판매 CSV 를 저장하고, 레시피대로 재료 재고를 차감한다.
+
+흐름
+1. CSV 전체 검증 (형식, 없는 메뉴). 잘못된 줄이 1개라도 있으면 아무것도 저장하지 않는다.
+2. 같은 (메뉴, 날짜) 는 합산
+3. 재료 소진량 = (이번 판매 수량 - 이미 저장된 판매 수량) × 레시피 1개당 사용량
+   → 같은 파일을 다시 올려도 두 번 차감되지 않고, 수량을 고쳐 올리면 차이만큼만 반영된다.
+4. 재고가 모자란 재료가 있으면 아무것도 저장하지 않는다 (400)
+5. 판매 저장 + 재고 차감 + inventory_logs 기록을 한 번에 commit (실패하면 전부 취소)
+"""
 import csv
 import io
+from collections import defaultdict
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from fastapi import HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
+from app.models.inventory import Inventory
+from app.models.menu import Menu, MenuRecipe
 from app.models.product import Product
 from app.models.sale import Sale
+from app.schemas.common import format_quantity
+from app.services.inventory_service import InventoryService
 
-REQUIRED_COLUMNS = {"product_id", "sale_date", "quantity", "revenue"}
+# CSV 헤더 → 내부 이름. 영문 / 한글(엑셀·POS) 헤더를 모두 받는다.
+COLUMN_ALIASES: dict[str, tuple[str, ...]] = {
+    "sale_date": ("sale_date", "판매일자", "판매일"),
+    "menu_name": ("menu_name", "메뉴명", "메뉴"),
+    "quantity": ("quantity", "판매수량", "수량"),
+    "revenue": ("revenue", "판매금액", "매출"),
+}
+REQUIRED_FIELDS = ("sale_date", "menu_name", "quantity")  # revenue 는 없으면 메뉴 가격 × 수량
+DATE_FORMATS = ("%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d")
+
 MAX_ERRORS_IN_RESPONSE = 100
+SALE_CHANGE_TYPE = "SALE"  # inventory_logs.change_type
 
 # 수량 컬럼 numeric(12,3) 범위: 소수 셋째 자리까지, 정수부 9자리
 QUANTITY_STEP = Decimal("0.001")
 QUANTITY_LIMIT = Decimal("1000000000")
+
+
+def _parse_date(value: str) -> date:
+    for fmt in DATE_FORMATS:
+        try:
+            return datetime.strptime(value, fmt).date()
+        except ValueError:
+            continue
+    raise ValueError(f"날짜 형식 오류: {value}")
+
+
+def _round_quantity(value: Decimal) -> Decimal:
+    return value.quantize(QUANTITY_STEP, rounding=ROUND_HALF_UP)
+
+
+def _date_range_text(dates: list[date]) -> str:
+    start, end = min(dates), max(dates)
+    return start.isoformat() if start == end else f"{start.isoformat()}~{end.isoformat()}"
 
 
 class SaleService:
@@ -32,33 +75,49 @@ class SaleService:
         )
 
     @staticmethod
-    def process_csv_upload(db: Session, store_id: int, file_content: str) -> dict:
-        reader = csv.DictReader(io.StringIO(file_content))
-
-        # 1. 헤더 검사
-        if not reader.fieldnames:
+    def _map_columns(fieldnames: list[str] | None) -> dict[str, str]:
+        """{내부 이름: 실제 CSV 헤더} 를 돌려준다. 필수 컬럼이 없으면 400."""
+        if not fieldnames:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="빈 CSV 파일입니다.")
-        headers = {h.strip() for h in reader.fieldnames if h}
-        missing = REQUIRED_COLUMNS - headers
+        headers = {h.strip() for h in fieldnames if h}
+
+        column_of: dict[str, str] = {}
+        for field, aliases in COLUMN_ALIASES.items():
+            found = next((a for a in aliases if a in headers), None)
+            if found:
+                column_of[field] = found
+
+        missing = [f for f in REQUIRED_FIELDS if f not in column_of]
         if missing:
+            names = ", ".join(f"{f}({COLUMN_ALIASES[f][1]})" for f in missing)
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"필수 컬럼이 없습니다: {', '.join(sorted(missing))}",
+                detail=f"필수 컬럼이 없습니다: {names}",
             )
+        return column_of
 
-        # 내 매장 품목 id 를 한 번에 가져와서 줄마다 DB 를 조회하지 않게 한다
-        my_product_ids = {
-            pid for (pid,) in db.query(Product.id).filter(Product.store_id == store_id).all()
-        }
+    @staticmethod
+    def process_csv_upload(db: Session, store_id: int, file_content: str) -> dict:
+        reader = csv.DictReader(io.StringIO(file_content))
+        column_of = SaleService._map_columns(reader.fieldnames)
 
-        # 2. 줄 단위 검증 + 같은 (품목, 날짜) 합산
+        # 내 매장의 판매 중인 메뉴를 이름으로 한 번에 가져온다 (줄마다 DB 조회 X)
+        menus = (
+            db.query(Menu)
+            .options(selectinload(Menu.recipe))
+            .filter(Menu.store_id == store_id, Menu.is_active.is_(True))
+            .all()
+        )
+        menu_by_name: dict[str, Menu] = {m.name: m for m in menus}
+        menu_by_id: dict[int, Menu] = {m.id: m for m in menus}
+
+        # ---------- 1. 줄 단위 검증 + 같은 (메뉴, 날짜) 합산 ----------
         aggregated: dict[tuple[int, date], dict[str, Decimal | int]] = {}
         errors: list[dict] = []
         total_rows = 0
 
         for raw in reader:
-            # 실제 파일의 줄 번호 (csv 모듈이 빈 줄을 건너뛰어도 정확함, 1행은 헤더)
-            line_no = reader.line_num
+            line_no = reader.line_num  # 실제 파일 줄 번호 (1행은 헤더)
             row = {}
             for key, value in raw.items():
                 if key is None:  # 헤더보다 칸이 많은 줄의 남는 값은 무시
@@ -69,16 +128,21 @@ class SaleService:
                 continue
             total_rows += 1
 
+            menu_name = row.get(column_of["menu_name"], "")
+            if not menu_name:
+                errors.append({"row": line_no, "reason": "메뉴 이름이 비어 있습니다."})
+                continue
+
+            revenue_text = row.get(column_of["revenue"], "") if "revenue" in column_of else ""
             try:
-                product_id = int(row["product_id"])
-                sale_date = datetime.strptime(row["sale_date"], "%Y-%m-%d").date()
-                quantity = Decimal(row["quantity"])
-                revenue = int(row["revenue"])
+                sale_date = _parse_date(row.get(column_of["sale_date"], ""))
+                quantity = Decimal(row.get(column_of["quantity"], ""))
+                revenue = int(revenue_text.replace(",", "")) if revenue_text else None
             # Decimal("abc") 는 ValueError 가 아니라 InvalidOperation 을 낸다
             except (ValueError, InvalidOperation):
                 errors.append({
                     "row": line_no,
-                    "reason": "형식 오류 (product_id·revenue는 정수, quantity는 숫자, sale_date는 YYYY-MM-DD)",
+                    "reason": "형식 오류 (판매일자는 YYYY-MM-DD, 판매수량은 숫자, 판매금액은 정수)",
                 })
                 continue
 
@@ -91,56 +155,133 @@ class SaleService:
                 errors.append({"row": line_no, "reason": "수량은 소수 셋째 자리까지, 10억 미만으로 입력해주세요."})
                 continue
 
-            if quantity < 0 or revenue < 0:
-                errors.append({"row": line_no, "reason": "수량과 매출은 0 이상이어야 합니다."})
+            if quantity < 0 or (revenue is not None and revenue < 0):
+                errors.append({"row": line_no, "reason": "수량과 판매금액은 0 이상이어야 합니다."})
                 continue
 
-            if product_id not in my_product_ids:
-                errors.append({"row": line_no, "reason": f"내 매장에 없는 품목입니다. (product_id={product_id})"})
+            menu = menu_by_name.get(menu_name)
+            if not menu:
+                errors.append({
+                    "row": line_no,
+                    "reason": f"등록되지 않은 메뉴입니다. (메뉴명={menu_name}) 메뉴 관리에서 먼저 등록해주세요.",
+                })
                 continue
 
-            key = (product_id, sale_date)
+            # 판매금액이 비어 있으면 메뉴 가격 × 수량 (가격도 없으면 0)
+            if revenue is None:
+                revenue = int((Decimal(menu.price or 0) * quantity).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+            key = (menu.id, sale_date)
             if key not in aggregated:
                 aggregated[key] = {"quantity": Decimal("0"), "revenue": 0}
             aggregated[key]["quantity"] += quantity
             aggregated[key]["revenue"] += revenue
 
-        # 3. 저장: 같은 (품목, 날짜) 기록이 이미 있으면 덮어쓴다
-        #    → 같은 파일을 두 번 올려도 수량이 두 배가 되지 않는다
-        created = updated = 0
-        for (product_id, sale_date), data in aggregated.items():
+        # 잘못된 줄이 하나라도 있으면 판매도 재고도 하나도 바꾸지 않는다
+        if errors:
+            return {
+                "message": "잘못된 줄이 있어 아무것도 저장하지 않았습니다. 고친 뒤 파일 전체를 다시 올려주세요.",
+                "saved": False,
+                "total_rows": total_rows,
+                "created": 0,
+                "updated": 0,
+                "failed": len(errors),
+                "errors": errors[:MAX_ERRORS_IN_RESPONSE],
+            }
+
+        # ---------- 2. 기존 판매와 비교해서 재료 소진량 계산 ----------
+        existing_by_key: dict[tuple[int, date], Sale] = {}
+        usage: dict[int, Decimal] = defaultdict(Decimal)  # product_id → 이번에 줄어들 양 (음수면 늘어남)
+
+        for (menu_id, sale_date), data in aggregated.items():
             existing = (
                 db.query(Sale)
                 .filter(
                     Sale.store_id == store_id,
-                    Sale.product_id == product_id,
+                    Sale.menu_id == menu_id,
                     Sale.sale_date == sale_date,
                 )
                 .first()
             )
             if existing:
-                existing.quantity = data["quantity"]
-                existing.revenue = data["revenue"]
-                updated += 1
-            else:
-                db.add(Sale(
-                    store_id=store_id,
-                    product_id=product_id,
-                    sale_date=sale_date,
-                    quantity=data["quantity"],
-                    revenue=data["revenue"],
-                ))
-                created += 1
+                existing_by_key[(menu_id, sale_date)] = existing
+            old_quantity = Decimal(existing.quantity) if existing else Decimal("0")
+            delta = data["quantity"] - old_quantity  # 재업로드면 0, 수정이면 차이만큼
 
-        db.commit()
+            if delta == 0:
+                continue
+            for item in menu_by_id[menu_id].recipe:
+                usage[item.product_id] += delta * Decimal(item.quantity)
+
+        usage = {pid: _round_quantity(amount) for pid, amount in usage.items() if _round_quantity(amount) != 0}
+
+        # ---------- 3. 재고 부족 확인 (하나라도 모자라면 아무것도 저장 안 함) ----------
+        if usage:
+            names = {
+                pid: name
+                for pid, name in db.query(Product.id, Product.name).filter(Product.store_id == store_id).all()
+            }
+            current = {
+                pid: Decimal(qty)
+                for pid, qty in db.query(Inventory.product_id, Inventory.quantity)
+                .filter(Inventory.store_id == store_id, Inventory.product_id.in_(list(usage.keys())))
+                .all()
+            }
+            shortages = [
+                f"{names.get(pid, pid)}(현재 {format_quantity(current.get(pid, Decimal('0')))}, "
+                f"필요 {format_quantity(amount)})"
+                for pid, amount in usage.items()
+                if current.get(pid, Decimal("0")) - amount < 0
+            ]
+            if shortages:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        "재고가 부족한 재료가 있어 저장하지 않았습니다: "
+                        + ", ".join(shortages)
+                        + ". 입고나 실사 조정으로 현재 재고를 먼저 맞춰주세요."
+                    ),
+                )
+
+        # ---------- 4. 판매 저장 + 재고 차감 + 이력 기록 (한 번에 commit) ----------
+        created = updated = 0
+        notes = f"판매 업로드 ({_date_range_text([d for _, d in aggregated])})" if aggregated else None
+        try:
+            for key, data in aggregated.items():
+                existing = existing_by_key.get(key)
+                if existing:
+                    existing.quantity = data["quantity"]
+                    existing.revenue = data["revenue"]
+                    updated += 1
+                else:
+                    menu_id, sale_date = key
+                    db.add(Sale(
+                        store_id=store_id,
+                        menu_id=menu_id,
+                        sale_date=sale_date,
+                        quantity=data["quantity"],
+                        revenue=data["revenue"],
+                    ))
+                    created += 1
+
+            for product_id, amount in usage.items():
+                InventoryService.apply_change(
+                    db, store_id, product_id, -amount, SALE_CHANGE_TYPE, notes, commit=False
+                )
+
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
 
         return {
             "message": "판매 데이터 업로드가 완료되었습니다.",
+            "saved": True,
             "total_rows": total_rows,
             "created": created,
             "updated": updated,
-            "failed": len(errors),
-            "errors": errors[:MAX_ERRORS_IN_RESPONSE],
+            "failed": 0,
+            "errors": [],
         }
 
     @staticmethod
@@ -149,7 +290,7 @@ class SaleService:
         store_id: int,
         from_date: date | None = None,
         to_date: date | None = None,
-        product_id: int | None = None,
+        menu_id: int | None = None,
     ) -> list[Sale]:
         query = db.query(Sale).filter(Sale.store_id == store_id)
 
@@ -157,15 +298,36 @@ class SaleService:
             query = query.filter(Sale.sale_date >= from_date)
         if to_date:
             query = query.filter(Sale.sale_date <= to_date)
-        if product_id:
-            query = query.filter(Sale.product_id == product_id)
+        if menu_id:
+            query = query.filter(Sale.menu_id == menu_id)
 
-        return query.order_by(Sale.sale_date.desc(), Sale.product_id).all()
+        return query.order_by(Sale.sale_date.desc(), Sale.id).all()
 
     @staticmethod
     def delete_sale(db: Session, store_id: int, sale_id: int) -> None:
+        """판매 기록 삭제. 메뉴 판매였으면 차감했던 재료를 레시피대로 되돌린다."""
         sale = db.query(Sale).filter(Sale.id == sale_id, Sale.store_id == store_id).first()
         if not sale:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="해당 판매 기록이 없습니다.")
-        db.delete(sale)
-        db.commit()
+
+        try:
+            if sale.menu_id is not None:
+                recipe = db.query(MenuRecipe).filter(MenuRecipe.menu_id == sale.menu_id).all()
+                for item in recipe:
+                    amount = _round_quantity(Decimal(sale.quantity) * Decimal(item.quantity))
+                    if amount == 0:
+                        continue
+                    InventoryService.apply_change(
+                        db,
+                        store_id,
+                        item.product_id,
+                        amount,
+                        SALE_CHANGE_TYPE,
+                        f"판매 기록 삭제로 되돌림 ({sale.sale_date.isoformat()})",
+                        commit=False,
+                    )
+            db.delete(sale)
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise

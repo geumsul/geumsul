@@ -1,7 +1,7 @@
 """수량 numeric(12,3) 전환: 소수 수량 저장·계산·응답 형식 테스트."""
 from tests.utils import owner_with_store
 
-SALES_HEADER = "product_id,sale_date,quantity,revenue\n"
+SALES_HEADER = "sale_date,menu_name,quantity,revenue\n"
 
 
 def create_product(client, headers, name="우유", safety_stock=0) -> int:
@@ -96,25 +96,48 @@ def test_decimal_draft_quantity_flows_to_order_and_inventory(client):
     assert stock_of(client, headers, pid)["quantity"] == 1.5
 
 
+def upload_sales(client, headers, csv_text: str):
+    return client.post(
+        "/api/v1/sales/upload", files={"file": ("sales.csv", csv_text.encode(), "text/csv")}, headers=headers
+    ).json()
+
+
 def test_decimal_sales_csv(client):
     headers = owner_with_store(client)
-    pid = create_product(client, headers)
-    csv_text = (
-        SALES_HEADER
-        + f"{pid},2026-11-01,2.5,5000\n"    # 2행 정상 (소수)
-        + f"{pid},2026-11-01,0.25,500\n"    # 3행 같은 날짜 → 합산 2.75
-        + f"{pid},2026-11-02,1.2345,100\n"  # 4행 소수 넷째 자리 → 실패
-        + f"{pid},2026-11-03,NaN,100\n"     # 5행 NaN → 실패
-    )
+    pid = create_product(client, headers)  # 우유 (ml)
+    client.post("/api/v1/inventory/receive", json={"product_id": pid, "amount": 5000}, headers=headers)
     res = client.post(
-        "/api/v1/sales/upload", files={"file": ("sales.csv", csv_text.encode(), "text/csv")}, headers=headers
+        "/api/v1/menus/",
+        json={"name": "라떼", "price": 2000, "recipe": [{"product_id": pid, "quantity": 200}]},
+        headers=headers,
     )
-    body = res.json()
-    assert body["created"] == 1 and body["failed"] == 2
+    assert res.status_code == 201, res.text
+
+    # 잘못된 줄이 있으면 아무것도 저장하지 않음
+    body = upload_sales(
+        client,
+        headers,
+        SALES_HEADER
+        + "2026-11-01,라떼,2.5,5000\n"    # 2행 정상 (소수)
+        + "2026-11-01,라떼,0.25,500\n"    # 3행 정상
+        + "2026-11-02,라떼,1.2345,100\n"  # 4행 소수 넷째 자리 → 실패
+        + "2026-11-03,라떼,NaN,100\n",    # 5행 NaN → 실패
+    )
+    assert body["saved"] is False and body["failed"] == 2
     assert [e["row"] for e in body["errors"]] == [4, 5]
+    assert client.get("/api/v1/sales/", headers=headers).json() == []
+
+    # 정상 줄만 다시 올리면 같은 날짜 합산 2.75, 우유 2.75 × 200 = 550 차감
+    body = upload_sales(
+        client,
+        headers,
+        SALES_HEADER + "2026-11-01,라떼,2.5,5000\n" + "2026-11-01,라떼,0.25,500\n",
+    )
+    assert body["saved"] is True and body["created"] == 1
 
     sales = client.get("/api/v1/sales/", headers=headers).json()
     assert [(s["quantity"], s["revenue"]) for s in sales] == [(2.75, 5500)]
+    assert stock_of(client, headers, pid)["quantity"] == 4450
 
 
 def test_decimal_min_order_quantity(client):

@@ -15,12 +15,17 @@ MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5MB
 
 @router.post("/upload", response_model=SaleUploadResult)
 def upload_sales_csv(store: CurrentStore, db: DbSession, file: UploadFile = File(...)):
-    """판매 CSV 업로드.
+    """메뉴 판매 CSV 업로드 → 판매 저장 + 레시피대로 재료 재고 차감.
 
-    - 필수 컬럼: product_id, sale_date(YYYY-MM-DD), quantity, revenue
-    - 파일 안에 같은 (품목, 날짜)가 여러 줄이면 합산
-    - 이미 저장된 (품목, 날짜)는 이번 파일 값으로 덮어씀 (재업로드해도 두 배가 되지 않음)
-    - 잘못된 줄은 건너뛰고 응답의 errors 에 줄 번호와 이유를 알려줌
+    - 필수 컬럼: sale_date(판매일자), menu_name(메뉴명), quantity(판매수량)
+    - 선택 컬럼: revenue(판매금액). 없거나 비어 있으면 메뉴 가격 × 수량
+    - 예시:
+        판매일자,메뉴명,판매수량,판매금액
+        2026-11-30,아메리카노,42,189000
+    - 파일 안에 같은 (메뉴, 날짜)가 여러 줄이면 합산
+    - 이미 저장된 (메뉴, 날짜)는 이번 값으로 덮어쓰고, 재고는 **차이만큼만** 반영 (재업로드해도 두 번 차감 X)
+    - 없는 메뉴·잘못된 줄이 하나라도 있으면 아무것도 저장하지 않음 (saved=false, errors 에 줄 번호와 이유)
+    - 재고가 모자란 재료가 있으면 400, 아무것도 저장하지 않음
     """
     if not file.filename or not file.filename.lower().endswith(".csv"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="CSV 파일만 업로드 가능합니다.")
@@ -39,15 +44,16 @@ def get_sales(
     db: DbSession,
     from_date: Optional[date] = Query(default=None, alias="from", description="시작일 (YYYY-MM-DD)"),
     to_date: Optional[date] = Query(default=None, alias="to", description="종료일 (YYYY-MM-DD)"),
-    product_id: Optional[int] = Query(default=None, description="품목 id"),
+    menu_id: Optional[int] = Query(default=None, description="메뉴 id"),
 ):
-    """기간·품목별 판매 조회. 예: /sales?from=2026-11-01&to=2026-11-07&product_id=3"""
+    """기간·메뉴별 판매 조회. 예: /sales?from=2026-11-01&to=2026-11-07&menu_id=3"""
     if from_date and to_date and from_date > to_date:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="시작일이 종료일보다 늦습니다.")
-    return SaleService.get_sales(db, store.id, from_date, to_date, product_id)
+    return SaleService.get_sales(db, store.id, from_date, to_date, menu_id)
 
 
 @router.delete("/{sale_id}")
 def delete_sale(sale_id: int, store: CurrentStore, db: DbSession):
+    """판매 기록 삭제. 메뉴 판매였으면 차감했던 재료 재고를 되돌린다."""
     SaleService.delete_sale(db, store.id, sale_id)
     return {"message": "판매 기록이 삭제되었습니다."}

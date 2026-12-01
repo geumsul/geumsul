@@ -1,189 +1,328 @@
+"""메뉴 판매 CSV 업로드 (#29): 판매 저장 + 레시피대로 재료 재고 차감."""
 from tests.utils import auth_headers, owner_with_store
 
-HEADER = "product_id,sale_date,quantity,revenue\n"
+UPLOAD_URL = "/api/v1/sales/upload"
+SALES_URL = "/api/v1/sales/"
+HEADER = "sale_date,menu_name,quantity,revenue\n"
 
 
-def create_product(client, headers, name="양파") -> int:
-    res = client.post("/api/v1/products/", json={"name": name}, headers=headers)
+# ---------- 헬퍼 ----------
+
+def create_product(client, headers, name, unit="g") -> int:
+    res = client.post("/api/v1/products/", json={"name": name, "unit": unit}, headers=headers)
     assert res.status_code == 201, res.text
     return res.json()["id"]
 
 
+def receive(client, headers, product_id, amount):
+    res = client.post("/api/v1/inventory/receive", json={"product_id": product_id, "amount": amount}, headers=headers)
+    assert res.status_code == 200, res.text
+
+
+def create_menu(client, headers, name, recipe, price=4500) -> int:
+    body = {"name": name, "price": price, "recipe": recipe}
+    res = client.post("/api/v1/menus/", json=body, headers=headers)
+    assert res.status_code == 201, res.text
+    return res.json()["id"]
+
+
+def stock(client, headers) -> dict:
+    """{품목명: 현재 수량}"""
+    return {i["product_name"]: i["quantity"] for i in client.get("/api/v1/inventory/", headers=headers).json()}
+
+
 def upload(client, headers, content: bytes, filename="sales.csv"):
-    return client.post(
-        "/api/v1/sales/upload",
-        files={"file": (filename, content, "text/csv")},
-        headers=headers,
+    return client.post(UPLOAD_URL, files={"file": (filename, content, "text/csv")}, headers=headers)
+
+
+def setup(client, email="owner@geumsul.com"):
+    """원두 1000g, 우유 2000ml 입고 + 아메리카노(원두 18) / 카페라떼(원두 18 + 우유 200) 등록."""
+    headers = owner_with_store(client, email=email)
+    bean = create_product(client, headers, "원두", "g")
+    milk = create_product(client, headers, "우유", "ml")
+    receive(client, headers, bean, 1000)
+    receive(client, headers, milk, 2000)
+    americano = create_menu(client, headers, "아메리카노", [{"product_id": bean, "quantity": 18}], price=4500)
+    latte = create_menu(
+        client, headers, "카페라떼",
+        [{"product_id": bean, "quantity": 18}, {"product_id": milk, "quantity": 200}],
+        price=5000,
+    )
+    return headers, {"bean": bean, "milk": milk, "americano": americano, "latte": latte}
+
+
+# ---------- 업로드 + 재고 차감 ----------
+
+def test_upload_creates_sales_and_deducts_inventory(client):
+    headers, ids = setup(client)
+    csv_text = HEADER + "2026-11-01,아메리카노,3,13500\n2026-11-01,카페라떼,2,10000\n"
+
+    res = upload(client, headers, csv_text.encode())
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["saved"] is True
+    assert body["total_rows"] == 2
+    assert body["created"] == 2 and body["updated"] == 0 and body["failed"] == 0
+
+    sales = client.get(SALES_URL, headers=headers).json()
+    assert sorted((s["menu_id"], s["quantity"], s["revenue"]) for s in sales) == sorted([
+        (ids["americano"], 3, 13500),
+        (ids["latte"], 2, 10000),
+    ])
+    assert all(s["product_id"] is None for s in sales)
+
+    # 원두 18×(3+2)=90, 우유 200×2=400
+    assert stock(client, headers) == {"원두": 910, "우유": 1600}
+
+
+def test_inventory_logs_recorded_as_sale(client):
+    headers, ids = setup(client)
+    upload(client, headers, (HEADER + "2026-11-01,아메리카노,3,13500\n").encode())
+
+    logs = client.get(f"/api/v1/inventory/logs?product_id={ids['bean']}", headers=headers).json()
+    sale_logs = [l for l in logs if l["change_type"] == "SALE"]
+    assert len(sale_logs) == 1
+    assert sale_logs[0]["amount"] == -54 and sale_logs[0]["after_quantity"] == 946
+    assert "2026-11-01" in sale_logs[0]["notes"]
+
+
+def test_korean_headers_and_cp949(client):
+    """POS·엑셀에서 받은 한글 헤더 + CP949 파일, 금액에 쉼표."""
+    headers, _ = setup(client)
+    content = (
+        "판매일자,메뉴명,판매수량,판매금액\n"
+        '2026-11-01,아메리카노,3,"13,500"\n'
+    ).encode("cp949")
+
+    body = upload(client, headers, content).json()
+    assert body["saved"] is True and body["created"] == 1
+    assert client.get(SALES_URL, headers=headers).json()[0]["revenue"] == 13500
+
+
+def test_excel_utf8_bom_supported(client):
+    headers, _ = setup(client)
+    content = (HEADER + "2026-11-01,아메리카노,3,13500\n").encode("utf-8-sig")
+
+    body = upload(client, headers, content).json()
+    assert body["saved"] is True and body["created"] == 1
+
+
+def test_revenue_optional_uses_menu_price(client):
+    headers, ids = setup(client)
+    create_menu(client, headers, "시즌 메뉴", [], price=None)
+    csv_text = (
+        "sale_date,menu_name,quantity\n"
+        "2026-11-01,아메리카노,2\n"      # 4500 × 2
+        "2026-11-01,시즌 메뉴,2\n"       # 가격 없음 → 0
     )
 
+    body = upload(client, headers, csv_text.encode()).json()
+    assert body["saved"] is True
+    sales = {s["menu_id"]: s["revenue"] for s in client.get(SALES_URL, headers=headers).json()}
+    assert sales[ids["americano"]] == 9000
+    assert 0 in sales.values()
 
-def test_upload_creates_sales(client):
-    headers = owner_with_store(client)
-    pid = create_product(client, headers)
-    csv_text = HEADER + f"{pid},2026-11-01,3,3000\n{pid},2026-11-02,5,5000\n"
+
+def test_same_menu_and_date_in_file_is_summed(client):
+    headers, _ = setup(client)
+    csv_text = HEADER + "2026-11-01,아메리카노,3,13500\n2026-11-01,아메리카노,2,9000\n"
+
+    body = upload(client, headers, csv_text.encode()).json()
+    assert body["created"] == 1
+
+    sale = client.get(SALES_URL, headers=headers).json()[0]
+    assert sale["quantity"] == 5 and sale["revenue"] == 22500
+    assert stock(client, headers)["원두"] == 910
+
+
+def test_menu_without_recipe_saves_sale_only(client):
+    headers, _ = setup(client)
+    create_menu(client, headers, "쿠키", [], price=3000)
+
+    body = upload(client, headers, (HEADER + "2026-11-01,쿠키,4,12000\n").encode()).json()
+    assert body["saved"] is True and body["created"] == 1
+    assert stock(client, headers) == {"원두": 1000, "우유": 2000}
+
+
+# ---------- 재업로드 (중복 처리) ----------
+
+def test_reupload_does_not_double_deduct(client):
+    """같은 파일을 두 번 올려도 판매·재고 모두 한 번만 반영된다."""
+    headers, _ = setup(client)
+    csv_bytes = (HEADER + "2026-11-01,아메리카노,3,13500\n").encode()
+
+    upload(client, headers, csv_bytes)
+    body = upload(client, headers, csv_bytes).json()
+    assert body["saved"] is True
+    assert body["created"] == 0 and body["updated"] == 1
+
+    sales = client.get(SALES_URL, headers=headers).json()
+    assert len(sales) == 1 and sales[0]["quantity"] == 3
+    assert stock(client, headers)["원두"] == 946  # 1000 - 54, 두 번 빠지지 않음
+
+
+def test_reupload_with_corrected_quantity_applies_difference(client):
+    headers, _ = setup(client)
+    upload(client, headers, (HEADER + "2026-11-01,아메리카노,3,13500\n").encode())
+    assert stock(client, headers)["원두"] == 946
+
+    upload(client, headers, (HEADER + "2026-11-01,아메리카노,5,22500\n").encode())  # 2잔 늘림
+    assert stock(client, headers)["원두"] == 910
+
+    upload(client, headers, (HEADER + "2026-11-01,아메리카노,2,9000\n").encode())   # 3잔 줄임 → 되돌림
+    assert stock(client, headers)["원두"] == 964
+    assert client.get(SALES_URL, headers=headers).json()[0]["quantity"] == 2
+
+
+# ---------- 실패하면 하나도 안 바뀜 ----------
+
+def test_unknown_menu_rejects_whole_file(client):
+    headers, _ = setup(client)
+    csv_text = (
+        HEADER
+        + "2026-11-01,아메리카노,3,13500\n"   # 2행 정상
+        + "2026-11-01,없는메뉴,1,1000\n"      # 3행 없는 메뉴
+    )
 
     res = upload(client, headers, csv_text.encode())
     assert res.status_code == 200
     body = res.json()
-    assert body["total_rows"] == 2
-    assert body["created"] == 2 and body["updated"] == 0 and body["failed"] == 0
+    assert body["saved"] is False
+    assert body["created"] == 0 and body["updated"] == 0 and body["failed"] == 1
+    assert body["errors"][0]["row"] == 3 and "없는메뉴" in body["errors"][0]["reason"]
 
-    sales = client.get("/api/v1/sales/", headers=headers).json()
-    assert len(sales) == 2
-
-
-def test_same_product_and_date_in_file_is_summed(client):
-    headers = owner_with_store(client)
-    pid = create_product(client, headers)
-    csv_text = HEADER + f"{pid},2026-11-01,3,3000\n{pid},2026-11-01,2,2000\n"
-
-    body = upload(client, headers, csv_text.encode()).json()
-    assert body["created"] == 1
-
-    sale = client.get("/api/v1/sales/", headers=headers).json()[0]
-    assert sale["quantity"] == 5 and sale["revenue"] == 5000
+    assert client.get(SALES_URL, headers=headers).json() == []
+    assert stock(client, headers) == {"원두": 1000, "우유": 2000}
 
 
-def test_reupload_overwrites_instead_of_doubling(client):
-    """같은 파일을 두 번 올려도 수량이 두 배가 되지 않는다."""
-    headers = owner_with_store(client)
-    pid = create_product(client, headers)
-    csv_bytes = (HEADER + f"{pid},2026-11-01,3,3000\n").encode()
-
-    upload(client, headers, csv_bytes)
-    body = upload(client, headers, csv_bytes).json()
-    assert body["created"] == 0 and body["updated"] == 1
-
-    sales = client.get("/api/v1/sales/", headers=headers).json()
-    assert len(sales) == 1
-    assert sales[0]["quantity"] == 3 and sales[0]["revenue"] == 3000
-
-
-def test_reupload_with_corrected_value(client):
-    headers = owner_with_store(client)
-    pid = create_product(client, headers)
-    upload(client, headers, (HEADER + f"{pid},2026-11-01,3,3000\n").encode())
-    upload(client, headers, (HEADER + f"{pid},2026-11-01,7,7000\n").encode())
-
-    sale = client.get("/api/v1/sales/", headers=headers).json()[0]
-    assert sale["quantity"] == 7
-
-
-def test_invalid_rows_are_reported(client):
-    headers = owner_with_store(client)
-    pid = create_product(client, headers)
+def test_invalid_rows_are_reported_and_nothing_saved(client):
+    headers, _ = setup(client)
     csv_text = (
         HEADER
-        + f"{pid},2026-11-01,3,3000\n"     # 2행 정상
-        + f"{pid},2026/11/02,3,3000\n"     # 3행 날짜 형식 오류
-        + f"{pid},2026-11-03,abc,3000\n"   # 4행 수량 형식 오류
-        + f"{pid},2026-11-04,-1,3000\n"    # 5행 음수
-        + "9999,2026-11-05,1,1000\n"       # 6행 없는 품목
-        + "\n"                             # 빈 줄 (무시)
+        + "2026-11-01,아메리카노,3,13500\n"   # 2행 정상
+        + "11-02-2026,아메리카노,3,13500\n"   # 3행 날짜 형식 오류
+        + "2026-11-03,아메리카노,abc,13500\n" # 4행 수량 형식 오류
+        + "2026-11-04,아메리카노,-1,4500\n"   # 5행 음수
+        + "2026-11-05,,1,4500\n"              # 6행 메뉴 이름 없음
+        + "\n"                                # 빈 줄 (무시)
     )
     body = upload(client, headers, csv_text.encode()).json()
+    assert body["saved"] is False
     assert body["total_rows"] == 5
-    assert body["created"] == 1
     assert body["failed"] == 4
     assert [e["row"] for e in body["errors"]] == [3, 4, 5, 6]
 
+    assert client.get(SALES_URL, headers=headers).json() == []
+    assert stock(client, headers) == {"원두": 1000, "우유": 2000}
 
-def test_other_store_product_is_rejected(client):
+
+def test_insufficient_stock_rejects_upload(client):
+    headers, _ = setup(client)
+    # 아메리카노 100잔 = 원두 1800g 필요, 재고 1000g
+    res = upload(client, headers, (HEADER + "2026-11-01,아메리카노,100,450000\n").encode())
+    assert res.status_code == 400
+    assert "원두(현재 1000, 필요 1800)" in res.json()["detail"]
+
+    assert client.get(SALES_URL, headers=headers).json() == []
+    assert stock(client, headers) == {"원두": 1000, "우유": 2000}
+
+
+def test_deleted_menu_is_rejected(client):
+    headers, ids = setup(client)
+    client.delete(f"/api/v1/menus/{ids['americano']}", headers=headers)
+
+    body = upload(client, headers, (HEADER + "2026-11-01,아메리카노,3,13500\n").encode()).json()
+    assert body["saved"] is False and body["failed"] == 1
+
+
+def test_other_store_menu_is_rejected(client):
     a = owner_with_store(client, email="a@geumsul.com")
-    b = owner_with_store(client, email="b@geumsul.com")
-    b_pid = create_product(client, b, name="B매장 품목")
+    b, _ = setup(client, email="b@geumsul.com")  # 아메리카노는 B 매장에만 있음
 
-    body = upload(client, a, (HEADER + f"{b_pid},2026-11-01,3,3000\n").encode()).json()
-    assert body["created"] == 0 and body["failed"] == 1
-    assert client.get("/api/v1/sales/", headers=b).json() == []
+    body = upload(client, a, (HEADER + "2026-11-01,아메리카노,3,13500\n").encode()).json()
+    assert body["saved"] is False and body["failed"] == 1
+    assert client.get(SALES_URL, headers=b).json() == []
+    assert stock(client, b) == {"원두": 1000, "우유": 2000}
 
 
 def test_missing_columns_rejected(client):
-    headers = owner_with_store(client)
-    res = upload(client, headers, b"product_id,sale_date,quantity\n1,2026-11-01,3\n")
+    headers, _ = setup(client)
+    res = upload(client, headers, b"sale_date,quantity\n2026-11-01,3\n")
     assert res.status_code == 400
-    assert "revenue" in res.json()["detail"]
+    assert "menu_name" in res.json()["detail"]
 
 
 def test_non_csv_rejected(client):
-    headers = owner_with_store(client)
+    headers, _ = setup(client)
     assert upload(client, headers, b"hello", filename="sales.xlsx").status_code == 400
 
 
-def test_excel_utf8_bom_supported(client):
-    """엑셀에서 'CSV UTF-8'로 저장하면 파일 앞에 BOM 이 붙는다."""
-    headers = owner_with_store(client)
-    pid = create_product(client, headers)
-    content = (HEADER + f"{pid},2026-11-01,3,3000\n").encode("utf-8-sig")
-
-    body = upload(client, headers, content).json()
-    assert body["created"] == 1 and body["failed"] == 0
-
-
-def test_cp949_supported(client):
-    """한국 POS기에서 내려받은 CP949(EUC-KR) 파일."""
-    headers = owner_with_store(client)
-    pid = create_product(client, headers)
-    content = (
-        "product_id,sale_date,quantity,revenue,memo\n"
-        f"{pid},2026-11-01,3,3000,양파 할인\n"
-    ).encode("cp949")
-
-    body = upload(client, headers, content).json()
-    assert body["created"] == 1 and body["failed"] == 0
-
+# ---------- 조회 ----------
 
 def test_get_sales_filters(client):
-    headers = owner_with_store(client)
-    onion = create_product(client, headers, name="양파")
-    leek = create_product(client, headers, name="대파")
+    headers, ids = setup(client)
+    receive(client, headers, ids["bean"], 1000)
     csv_text = (
         HEADER
-        + f"{onion},2026-11-01,1,1000\n"
-        + f"{onion},2026-11-05,2,2000\n"
-        + f"{leek},2026-11-05,3,3000\n"
-        + f"{onion},2026-11-10,4,4000\n"
+        + "2026-11-01,아메리카노,1,4500\n"
+        + "2026-11-05,아메리카노,2,9000\n"
+        + "2026-11-05,카페라떼,3,15000\n"
+        + "2026-11-10,아메리카노,4,18000\n"
     )
-    upload(client, headers, csv_text.encode())
+    assert upload(client, headers, csv_text.encode()).json()["saved"] is True
 
-    res = client.get("/api/v1/sales/?from=2026-11-02&to=2026-11-09", headers=headers).json()
+    res = client.get(f"{SALES_URL}?from=2026-11-02&to=2026-11-09", headers=headers).json()
     assert len(res) == 2
 
-    res = client.get(f"/api/v1/sales/?product_id={onion}", headers=headers).json()
+    res = client.get(f"{SALES_URL}?menu_id={ids['americano']}", headers=headers).json()
     assert len(res) == 3
 
-    res = client.get(f"/api/v1/sales/?from=2026-11-05&product_id={onion}", headers=headers).json()
+    res = client.get(f"{SALES_URL}?from=2026-11-05&menu_id={ids['americano']}", headers=headers).json()
     assert [s["quantity"] for s in res] == [4, 2]  # 최신 날짜 순
 
 
 def test_get_sales_invalid_range(client):
     headers = owner_with_store(client)
-    res = client.get("/api/v1/sales/?from=2026-11-10&to=2026-11-01", headers=headers)
+    res = client.get(f"{SALES_URL}?from=2026-11-10&to=2026-11-01", headers=headers)
     assert res.status_code == 400
 
 
 def test_get_sales_invalid_date_format(client):
     headers = owner_with_store(client)
-    assert client.get("/api/v1/sales/?from=2026/11/01", headers=headers).status_code == 422
+    assert client.get(f"{SALES_URL}?from=2026/11/01", headers=headers).status_code == 422
+
+
+# ---------- 삭제 ----------
+
+def test_delete_sale_restores_inventory(client):
+    headers, _ = setup(client)
+    upload(client, headers, (HEADER + "2026-11-01,카페라떼,2,10000\n").encode())
+    assert stock(client, headers) == {"원두": 964, "우유": 1600}
+
+    sale_id = client.get(SALES_URL, headers=headers).json()[0]["id"]
+    assert client.delete(f"{SALES_URL}{sale_id}", headers=headers).status_code == 200
+    assert client.get(SALES_URL, headers=headers).json() == []
+    assert stock(client, headers) == {"원두": 1000, "우유": 2000}
 
 
 def test_cannot_delete_other_store_sale(client):
-    a = owner_with_store(client, email="a@geumsul.com")
+    a, _ = setup(client, email="a@geumsul.com")
     b = owner_with_store(client, email="b@geumsul.com")
-    pid = create_product(client, a)
-    upload(client, a, (HEADER + f"{pid},2026-11-01,3,3000\n").encode())
-    sale_id = client.get("/api/v1/sales/", headers=a).json()[0]["id"]
+    upload(client, a, (HEADER + "2026-11-01,아메리카노,3,13500\n").encode())
+    sale_id = client.get(SALES_URL, headers=a).json()[0]["id"]
 
-    assert client.delete(f"/api/v1/sales/{sale_id}", headers=b).status_code == 404
-    assert client.delete(f"/api/v1/sales/{sale_id}", headers=a).status_code == 200
-    assert client.get("/api/v1/sales/", headers=a).json() == []
+    assert client.delete(f"{SALES_URL}{sale_id}", headers=b).status_code == 404
+    assert len(client.get(SALES_URL, headers=a).json()) == 1
+    assert stock(client, a)["원두"] == 946
 
+
+# ---------- 인증 ----------
 
 def test_sales_require_token(client):
-    assert client.get("/api/v1/sales/").status_code == 401
-    assert client.post("/api/v1/sales/upload", files={"file": ("a.csv", b"x", "text/csv")}).status_code == 401
+    assert client.get(SALES_URL).status_code == 401
+    assert client.post(UPLOAD_URL, files={"file": ("a.csv", b"x", "text/csv")}).status_code == 401
 
 
 def test_sales_without_store(client):
     headers = auth_headers(client)
-    assert client.get("/api/v1/sales/", headers=headers).status_code == 404
+    assert client.get(SALES_URL, headers=headers).status_code == 404
