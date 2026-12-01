@@ -15,30 +15,30 @@ def run_forecast(
     days: int = 7,
     output_path: str | None = None,
 ) -> pd.DataFrame:
-    # 1. ?? CSV ?? (BOM ?? ??? ?? utf-8-sig ??)
+    # 1. 판매 CSV 로드 (BOM 자동 제거를 위해 utf-8-sig 사용)
     df = pd.read_csv(csv_path, encoding="utf-8-sig")
     df["store_id"] = df["store_id"].astype(int)
     df["product_id"] = df["product_id"].astype(int)
 
-    # 2. ?? ?? ? ?? ???
+    # 2. 특정 매장 및 상품 필터링
     target_df = df[(df["store_id"] == int(store_id)) & (df["product_id"] == int(product_id))].copy()
     if target_df.empty:
-        raise ValueError(f"???? ????: store_id={store_id}, product_id={product_id}")
+        raise ValueError(f"데이터가 없습니다: store_id={store_id}, product_id={product_id}")
 
-    # 3. Prophet ?? ??(ds, y)?? ??
+    # 3. Prophet 입력 규격(ds, y)으로 변환
     prophet_df = target_df[["sale_date", "quantity"]].rename(
         columns={"sale_date": "ds", "quantity": "y"}
     )
 
-    # 4. ?? ?? ? ??
+    # 4. 모델 생성 및 학습
     model = Prophet(weekly_seasonality=True, daily_seasonality=False)
     model.fit(prophet_df)
 
-    # 5. ?? days? ?? ??
+    # 5. 향후 days일 수요 예측
     future = model.make_future_dataframe(periods=days)
     forecast = model.predict(future)
 
-    # 6. ?? ?? ?? (product_id ?? ?? ? numeric(12, 3) ?? ??)
+    # 6. 예측 결과 정제 (product_id 컬럼 추가 및 numeric(12, 3) 포맷 적용)
     result = forecast[["ds", "yhat", "yhat_lower", "yhat_upper"]].tail(days).copy()
     result["store_id"] = int(store_id)
     result["product_id"] = int(product_id)
@@ -49,7 +49,7 @@ def run_forecast(
 
     final_df = result[["store_id", "product_id", "ds", "predicted_qty", "lower_qty", "upper_qty"]]
 
-    # 7. ?? CSV ?? ? BOM ?? (?? utf-8 ??)
+    # 7. 출력 CSV 저장 시 BOM 제거 (순수 utf-8 사용)
     if output_path:
         out_file = Path(output_path)
         out_file.parent.mkdir(parents=True, exist_ok=True)
@@ -66,5 +66,5 @@ if __name__ == "__main__":
         days=7,
         output_path="data/processed/sample_forecast.csv",
     )
-    print("=== [OrderFit AI] ?? 7? ?? ??? ===")
+    print("=== [OrderFit AI] 향후 7일 예상 판매량 ===")
     print(predictions.to_string(index=False))
