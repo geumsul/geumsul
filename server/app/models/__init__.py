@@ -16,6 +16,7 @@ from app.models.order_draft import OrderDraft, OrderDraftItem
 from app.models.order_draft_item_log import OrderDraftItemLog
 from app.models.order import Order, OrderItem
 from app.models.alert import Alert
+from app.models.forecast import ModelVersion, Forecast
 
 __all__ = [
     "User",
@@ -34,4 +35,6 @@ __all__ = [
     "Order",
     "OrderItem",
     "Alert",
+    "ModelVersion",
+    "Forecast",
 ]

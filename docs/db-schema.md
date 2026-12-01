@@ -20,6 +20,9 @@ products 1 ── N inventory, inventory_logs, sales,
 stores 1 ── N menus                      (FK, ON DELETE RESTRICT)
 menus 1 ── N menu_recipes N ── 1 products (메뉴 1개당 재료 사용량)
 
+stores 1 ── N forecasts N ── 1 menus     (FK, ON DELETE RESTRICT — 메뉴 판매량 예측)
+model_versions 1 ── N forecasts          (FK, ON DELETE RESTRICT, model_versions 는 매장과 무관한 전역 테이블)
+
 order_drafts 1 ── N order_draft_items 1 ── N order_draft_item_logs
 order_drafts 1 ── 0..1 orders            (orders.draft_id, unique)
 orders 1 ── N order_items
@@ -218,6 +221,42 @@ orders 1 ── N order_items
 | is_read    | boolean     | Y    | false        | 읽음 여부                                    |
 | created_at | timestamptz | Y    | `now()` (앱) |                                              |
 
+## model_versions — AI 모델 버전
+
+| 컬럼       | 타입        | NULL | 기본값       | 설명                                          |
+| ---------- | ----------- | ---- | ------------ | --------------------------------------------- |
+| id         | integer     | N    |              | PK                                            |
+| name       | varchar(50) | N    |              | 모델 종류 (예: `menu_demand`)                 |
+| version    | varchar(50) | N    |              | 버전 (예: `2026.12.01`)                       |
+| algorithm  | varchar(50) | N    |              | 알고리즘 (예: `prophet`, `lightgbm`)          |
+| metrics    | jsonb       | Y    |              | 평가 지표 (예: `{"mape": 0.18, "rmse": 4.2}`) |
+| is_active  | boolean     | N    | false (DB)   | 지금 쓰는 버전이면 true                       |
+| trained_at | timestamptz | Y    |              | 학습 시각                                     |
+| created_at | timestamptz | N    | `now()` (DB) |                                               |
+
+- unique `(name, version)`
+- 부분 유니크 인덱스 `uq_model_versions_name_active`: `(name) WHERE is_active` — 모델 종류별 활성 버전은 1개만
+- 매장과 무관한 전역 테이블이라 `store_id` 없음
+
+## forecasts — 메뉴 판매량 예측
+
+| 컬럼             | 타입          | NULL | 기본값       | 설명                                                      |
+| ---------------- | ------------- | ---- | ------------ | --------------------------------------------------------- |
+| id               | integer       | N    |              | PK                                                        |
+| store_id         | integer       | N    |              | FK → `stores.id` **ON DELETE RESTRICT**                   |
+| menu_id          | integer       | N    |              | FK → `menus.id` **ON DELETE RESTRICT** (메뉴는 논리 삭제) |
+| model_version_id | integer       | N    |              | FK → `model_versions.id` **ON DELETE RESTRICT** (index)   |
+| target_date      | date          | N    |              | 예측 대상 날짜 (AI 출력의 `ds`)                           |
+| predicted_qty    | numeric(12,3) | N    |              | 예측 판매량 (AI 출력의 `predicted_qty`)                   |
+| lower_qty        | numeric(12,3) | Y    |              | 예측 하한 (콜드 스타트면 NULL 가능)                       |
+| upper_qty        | numeric(12,3) | Y    |              | 예측 상한                                                 |
+| is_cold_start    | boolean       | N    | false (DB)   | 판매 이력이 부족해 대체 방식으로 예측했으면 true          |
+| generated_at     | timestamptz   | N    | `now()` (DB) | 예측 생성 시각                                            |
+
+- unique `(menu_id, target_date, model_version_id)` — 같은 메뉴·날짜·모델 버전으로 다시 예측하면 덮어씀 (upsert 기준)
+- index `(store_id, target_date)` — 매장의 기간별 예측 조회
+- 재료 수요는 `forecasts.predicted_qty × menu_recipes.quantity`로 환산
+
 ---
 
 ## 마이그레이션 이력
@@ -231,7 +270,8 @@ orders 1 ── N order_items
 | 5    | `5371f5788c17` | 수량 컬럼 12개 integer → `numeric(12,3)` (downgrade 시 소수점 반올림 손실)                          |
 | 6    | `d8b2bb64c1b7` | 매장 소유 테이블 8개 `store_id` FK 추가 (ON DELETE RESTRICT, 고아 행 있으면 실패)                   |
 | 7    | `369a2ff64e42` | `menus`, `menu_recipes` 추가 (#28)                                                                  |
-| 8    | `071d03741276` | `products`에 `unit` 제한(g/ml/ea), `category`, `unit_price`, `pack_size` 추가 (#30) — **현재 head** |
+| 8    | `7de57870f855` | `model_versions`, `forecasts` 추가 (#36)                                                            |
+| 9    | `071d03741276` | `products`에 `unit` 제한(g/ml/ea), `category`, `unit_price`, `pack_size` 추가 (#30) — **현재 head** |
 
 ## 규칙과 다른 점 (리팩터 예정)
 

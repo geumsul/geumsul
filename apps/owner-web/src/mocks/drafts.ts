@@ -1,29 +1,39 @@
-import type { DraftDetail, DraftItem, DraftStatus, DraftSummary } from '../types';
-import { at, day } from './time';
+import type { DraftDetail, DraftFactor, DraftItem, DraftStatus, DraftSummary } from '../types';
+import { at, day, isTomorrowWeekend, isWarmSeason, tomorrowWeekday } from './time';
 
-/** 오늘 초안 품목 */
+/** 내일 요일, 지금 계절에 맞는 근거 문구 (주말인데 평일 문구 나오면 이상하니까) */
+const weekend = isTomorrowWeekend();
+const warm = isWarmSeason();
+const dayFactor = (value: number, what: string): DraftFactor => weekend
+  ? { label: '주말 효과', value, detail: `주말엔 평일보다 ${what} 판매가 많아요` }
+  : { label: '요일 패턴', value: Math.round(value / 2), detail: `${tomorrowWeekday()} 평균 ${what} 판매량을 반영했어요` };
+
+const cup = warm
+  ? { name: '아이스컵 16oz', factor: { label: '기온 상승', value: 15, detail: '내일 최고 기온이 올라 아이스 음료가 늘어요' } }
+  : { name: '핫컵 12oz', factor: { label: '추운 날씨', value: 14, detail: '기온이 낮아 따뜻한 음료 주문이 늘어요' } };
+
+/** 오늘 초안 품목 (카페). 가격은 기본 단위(g, ml, 개)당 원 */
 const todayItems: DraftItem[] = [
-  { id: 1, name: '양파', detail: '국내산 · 중', stock: 3.2, demand: 11.8, recommended: 10, final: 10, unit: 'kg', supplier: '신선유통', price: 2800, factors: [{ label: '요일 효과', value: 15, detail: '평소 이 요일 사용량이 높아요' }, { label: '비 예보 영향', value: -8, detail: '방문 고객이 다소 줄 수 있어요' }, { label: '최근 7일 사용 추세', value: 5, detail: '평균보다 사용량이 늘었어요' }] },
-  { id: 2, name: '대파', detail: '국내산 · 1단', stock: 2, demand: 7.4, recommended: 6, final: 6, unit: '단', supplier: '신선유통', price: 3200, factors: [{ label: '안전재고 보충', value: 22, detail: '현재 재고가 안전재고보다 적어요' }, { label: '요일 효과', value: 12, detail: '이 요일 평균 판매량을 반영했어요' }, { label: '최근 7일 사용 추세', value: 3, detail: '완만하게 사용량이 늘고 있어요' }] },
-  { id: 3, name: '돼지고기 앞다리살', detail: '냉장 · 국내산', stock: 4.5, demand: 18.2, recommended: 15, final: 15, unit: 'kg', supplier: '우리축산', price: 8900, factors: [{ label: '요일 효과', value: 18, detail: '제육볶음 주문이 이 요일에 많아요' }, { label: '날씨 영향', value: -4, detail: '비 예보를 소폭 반영했어요' }] },
-  { id: 4, name: '두부', detail: '찌개용 · 300g', stock: 8, demand: 25, recommended: 20, final: 20, unit: '개', supplier: '한결식품', price: 1100, factors: [{ label: '최근 7일 평균 대비', value: 5, detail: '찌개류 주문이 증가했어요' }, { label: '요일 효과', value: 11, detail: '이 요일 평균 판매량을 반영했어요' }, { label: '현재 재고 반영', value: -6, detail: '남은 재고 8개를 차감했어요' }] },
-  { id: 5, name: '계란', detail: '대란 · 30구', stock: 1, demand: 5.2, recommended: 4, final: 4, unit: '판', supplier: '바른계란', price: 7200, factors: [{ label: '안전재고 보충', value: 20, detail: '현재 재고가 1판뿐이에요' }, { label: '최근 7일 평균 대비', value: 7, detail: '계란 메뉴 판매가 늘었어요' }, { label: '날씨 영향', value: -3, detail: '날씨 영향을 소폭 반영했어요' }] },
-  { id: 6, name: '쌀', detail: '신동진 · 20kg', stock: 2, demand: 2.8, recommended: 2, final: 2, unit: '포대', supplier: '좋은쌀상회', price: 54000, factors: [{ label: '요일 효과', value: 14, detail: '이 요일 식사 주문량이 높아요' }, { label: '최근 7일 평균 대비', value: 2, detail: '평균과 비슷한 수준이에요' }] },
+  { id: 1, name: '원두 (하우스 블렌드)', detail: '1봉 = 1,000g', stock: 2400, demand: 4300, recommended: 5000, final: 5000, unit: 'g', supplier: '빈스로스터리', price: 28, factors: [dayFactor(18, '커피'), { label: '최근 7일 판매 추세', value: 6, detail: '아메리카노 판매가 늘고 있어요' }, { label: '현재 재고 반영', value: -10, detail: '남은 원두 2,400g을 차감했어요' }] },
+  { id: 2, name: '우유', detail: '1팩 = 1,000ml', stock: 8000, demand: 14500, recommended: 9000, final: 9000, unit: 'ml', supplier: '서울우유대리점', price: 3, factors: [{ label: '안전재고 보충', value: 20, detail: '현재 재고가 안전재고보다 적어요' }, { label: '라떼류 판매 추세', value: 8, detail: '카페라떼, 바닐라라떼 주문이 늘었어요' }, { label: '유통기한 고려', value: -5, detail: '유통기한이 짧아 조금 적게 잡았어요' }] },
+  { id: 3, name: cup.name, detail: '1박스 = 1,000개', stock: 180, demand: 260, recommended: 1000, final: 1000, unit: '개', supplier: '패키지몰', price: warm ? 85 : 70, factors: [cup.factor, { label: '안전재고 보충', value: 12, detail: '현재 재고가 안전재고보다 적어요' }] },
+  { id: 4, name: '바닐라 시럽', detail: '1병 = 1,000ml', stock: 700, demand: 420, recommended: 1000, final: 1000, unit: 'ml', supplier: '카페유통', price: 12, factors: [{ label: '리드타임 반영', value: 10, detail: '주문 후 3일 걸려서 미리 채워둬요' }, { label: '최근 7일 판매 추세', value: 3, detail: '바닐라라떼 판매가 꾸준해요' }] },
+  { id: 5, name: '치즈케이크', detail: '1판 = 12조각', stock: 4, demand: 9, recommended: 12, final: 12, unit: '조각', supplier: '브레드팩토리', price: 2900, factors: [dayFactor(20, '디저트'), { label: '유통기한 고려', value: -8, detail: '냉장 3일이라 한 판만 잡았어요' }] },
+  { id: 6, name: '크루아상', detail: '1박스 = 20개', stock: 12, demand: 18, recommended: 20, final: 20, unit: '개', supplier: '브레드팩토리', price: 1400, factors: [dayFactor(22, '오전 디저트'), { label: '유통기한 고려', value: -12, detail: '당일 소진해야 해서 넉넉히 잡지 않았어요' }] },
 ];
 
 /** 지난 초안은 오늘 품목 중 일부로 만듦 */
 const pastItems = (count: number, scale: number): DraftItem[] =>
   todayItems.slice(0, count).map((item) => {
-    const qty = Math.max(1, Math.round(item.recommended * scale));
+    const qty = Math.max(1, Math.round((item.recommended * scale) / 10) * 10);
     return { ...item, recommended: qty, final: qty };
   });
 
 const drafts: DraftDetail[] = [
-  { id: 5, targetDate: day(1), createdAt: at(0, 6, 0), status: 'pending', items: todayItems, itemCount: 0, amount: 0 },
-  { id: 4, targetDate: day(0), createdAt: at(-1, 6, 0), status: 'approved', items: pastItems(5, 0.9), itemCount: 0, amount: 0 },
-  { id: 3, targetDate: day(-1), createdAt: at(-2, 6, 0), status: 'approved', items: pastItems(6, 1.1), itemCount: 0, amount: 0 },
-  { id: 2, targetDate: day(-2), createdAt: at(-3, 6, 0), status: 'rejected', items: pastItems(4, 0.8), itemCount: 0, amount: 0 },
-  { id: 1, targetDate: day(-3), createdAt: at(-4, 6, 0), status: 'expired', items: pastItems(5, 1), itemCount: 0, amount: 0 },
+  { id: 4, targetDate: day(1), createdAt: at(0, 6, 0), status: 'pending', items: todayItems, itemCount: 0, amount: 0 },
+  { id: 3, targetDate: day(0), createdAt: at(-1, 6, 0), status: 'approved', items: pastItems(4, 0.9), itemCount: 0, amount: 0 },
+  { id: 2, targetDate: day(-1), createdAt: at(-2, 6, 0), status: 'approved', items: pastItems(5, 1.1), itemCount: 0, amount: 0 },
+  { id: 1, targetDate: day(-2), createdAt: at(-3, 6, 0), status: 'rejected', items: pastItems(3, 0.8), itemCount: 0, amount: 0 },
 ];
 
 /** 품목 수, 금액은 품목에서 계산 (목록이랑 상세 숫자 맞추려고) */

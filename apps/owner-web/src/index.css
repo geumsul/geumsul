@@ -290,7 +290,6 @@ td { height: 66px; padding: 0 20px; border-top: 1px solid #edf0f3; color: #4e5a6
 /* Home dashboard */
 .home-dashboard { max-width: 1350px; }
 .home-welcome { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 24px; }.home-welcome > div:first-child > p { margin-bottom: 7px; color: #7a8696; font-size: 12px; }.home-welcome h1 { margin-bottom: 5px; font-size: 26px; font-weight: 800; letter-spacing: -.8px; }.home-welcome h1 + span { color: #718093; font-size: 12px; }
-.weather-chip { display: flex; align-items: center; gap: 10px; padding: 9px 13px; border: 1px solid #dce5ef; border-radius: 8px; background: white; }.weather-chip > span { width: 31px; height: 31px; display: grid; place-items: center; border-radius: 7px; color: #3376cc; background: #eaf3ff; font-size: 16px; }.weather-chip p { display: flex; flex-direction: column; color: #8a95a3; font-size: 12px; }.weather-chip strong { color: #536176; font-size: 12px; }
 .home-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-bottom: 18px; }.home-metric { min-height: 178px; padding: 18px 20px; border: 1px solid #dfe4ea; border-radius: 10px; background: white; box-shadow: 0 2px 8px #193a5a09; }.home-metric.draft-metric { border-top: 3px solid #2772da; }.home-metric-top { display: flex; align-items: center; justify-content: space-between; }.home-metric-icon { width: 41px; height: 41px; display: grid; place-items: center; border-radius: 9px; color: #2771d5; background: #eaf3ff; }.shortage-metric .home-metric-icon { color: #d9494f; background: #fff0f0; }.weekly-cost-metric .home-metric-icon { color: #27855e; background: #e8f6ef; }.home-metric-top > small { color: #d04a50; font-size: 12px; font-weight: 700; }.home-metric-top .cost-change { color: #27815b; }
 .home-metric > p { margin-top: 14px; color: #687588; font-size: 12px; font-weight: 600; }.home-metric-value { display: flex; align-items: baseline; margin-top: 1px; }.home-metric-value strong { color: #233146; font-size: 25px; font-weight: 800; letter-spacing: -.4px; }.home-metric-value small { margin-left: 3px; color: #536176; font-size: 12px; font-weight: 600; }.home-metric-value span { margin-left: auto; color: #8792a1; font-size: 12px; }
 .home-metric > button { display: flex; align-items: center; gap: 4px; margin-top: 10px; color: #69778a; font-size: 12px; font-weight: 700; }.draft-metric > button { width: 100%; height: 35px; justify-content: center; margin-top: 8px; border-radius: 6px; color: white; background: #2872d8; box-shadow: 0 3px 9px #2369c321; }.shortage-metric > button:hover, .weekly-cost-metric > button:hover { color: #286fd2; }
@@ -337,3 +336,74 @@ td { height: 66px; padding: 0 20px; border-top: 1px solid #edf0f3; color: #4e5a6
 .mock-switcher-close { width: 28px; color: #98a2b0 !important; font-size: 16px !important; }
 .mock-switcher-pill { padding: 6px 10px; color: #b0731c; font-size: 11px; font-weight: 800; letter-spacing: .5px; opacity: .75; }
 .mock-switcher-pill:hover { opacity: 1; }
+
+
+/* 판매 업로드: CSV 예시 */
+.upload-guide { flex-wrap: wrap; row-gap: 6px; }
+.csv-example { margin-top: 16px; padding: 12px 14px; border-radius: 8px; background: #f6f8fb; }
+.csv-example > p { margin-bottom: 6px; color: #5f6c7e; font-size: 12px; font-weight: 700; }
+.csv-example table { table-layout: auto; }
+.csv-example th { width: auto !important; height: 30px; background: transparent; }
+.csv-example td { height: 32px; border-top: 1px solid #e6eaf0; color: #46546a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+
+/* 입고 확인: 덜 받은 수량 */
+.receipt-input.short { border-color: #e29b31; background: #fffaf0; }
+.receipt-table th:last-child { width: 14%; }
+.receipt-footer > button { margin-left: auto; }
+
+/* 메뉴·레시피 */
+.menus-page { max-width: 1300px; }
+.menus-layout { display: grid; grid-template-columns: minmax(320px, 380px) 1fr; gap: 16px; align-items: start; }
+.menu-list-card, .menu-detail-card { border: 1px solid #e0e5eb; border-radius: 11px; background: white; box-shadow: 0 2px 8px #193a5a0a; overflow: hidden; }
+.menu-tabs { display: flex; gap: 4px; padding: 12px; border-bottom: 1px solid #e7ebef; }
+.menu-tabs button { height: 32px; display: flex; align-items: center; gap: 5px; padding: 0 10px; border: 1px solid #dce2e9; border-radius: 6px; color: #697688; background: white; font-size: 12px; font-weight: 600; }
+.menu-tabs button span { min-width: 18px; height: 18px; display: grid; place-items: center; border-radius: 9px; color: #8994a2; background: #f0f3f6; font-size: 12px; }
+.menu-tabs button.active { color: #246bd0; border-color: #75a4e3; background: #f1f6ff; }
+.menu-tabs button.active span { color: white; background: #2b72d5; }
+.menu-list { max-height: 560px; overflow-y: auto; }
+.menu-list li + li { border-top: 1px solid #edf0f3; }
+.menu-list button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 16px; text-align: left; transition: .12s ease; }
+.menu-list button:hover { background: #fafcff; }
+.menu-list button.active { background: #f1f6ff; box-shadow: inset 3px 0 #2b72d5; }
+.menu-icon { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 8px; color: #8a5a2b; background: #f6ede3; }
+.menu-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.menu-name strong { color: #2c394d; font-size: 14px; }
+.menu-name small { color: #8c96a3; font-size: 12px; }
+.menu-price { color: #445268; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.menu-detail-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 20px 22px; border-bottom: 1px solid #e7ebef; }
+.menu-detail-heading h2 { margin: 6px 0 4px; font-size: 20px; font-weight: 800; }
+.menu-editor .menu-detail-heading h2 { margin-top: 0; }
+.menu-detail-heading p { color: #7d8898; font-size: 13px; }
+.menu-edit-button { height: 36px; padding: 0 16px; border: 1px solid #cfd7e1; border-radius: 7px; color: #2c6fcf; font-size: 13px; font-weight: 700; }
+.menu-edit-button:hover { border-color: #2c6fcf; background: #f3f8ff; }
+.recipe-table { table-layout: auto; }
+.recipe-table th { width: auto !important; }
+.recipe-table td { height: 56px; }
+.menu-editor-body { display: flex; flex-direction: column; gap: 18px; padding: 20px 22px; }
+.menu-editor-row { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 12px; }
+.recipe-editor { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 9px; background: #f6f8fb; }
+.recipe-editor-title { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.recipe-editor-title strong { color: #3b485c; font-size: 13px; }
+.recipe-editor-title span { color: #8b95a3; font-size: 12px; }
+.recipe-editor-line { display: grid; grid-template-columns: 1fr 160px 40px; gap: 8px; }
+.recipe-editor-line select, .recipe-editor-line .input-unit { height: 42px; padding: 0 10px; border: 1px solid #d7dde5; border-radius: 7px; background: white; font-size: 13px; }
+.recipe-editor-line .input-unit { display: flex; align-items: center; padding: 0; overflow: hidden; }
+.recipe-editor-line .input-unit input { min-width: 0; flex: 1; height: 100%; padding: 0 10px; outline: none; text-align: right; }
+.recipe-editor-line .input-unit small { padding: 0 10px; color: #8b95a3; font-size: 12px; }
+.recipe-remove { display: grid; place-items: center; border-radius: 7px; color: #8b96a5; }
+.recipe-remove:hover:not(:disabled) { color: #d4484d; background: #fff0f0; }
+.recipe-remove:disabled { opacity: .35; cursor: not-allowed; }
+.recipe-add { width: fit-content; display: flex; align-items: center; gap: 5px; height: 34px; padding: 0 12px; border: 1px dashed #aebdce; border-radius: 7px; color: #2c6fcf; font-size: 13px; font-weight: 700; }
+.recipe-hint { color: #b0731c; font-size: 12px; }
+.menu-editor .panel-footer { padding: 14px 22px; }
+@media (max-width: 1100px) { .menus-layout { grid-template-columns: 1fr; } .menu-editor-row { grid-template-columns: 1fr; } }
+.auth-page ~ .mock-switcher, .onboarding-page ~ .mock-switcher, .app-center ~ .mock-switcher { left: 16px; }
+
+/* 카페는 수량이 g·ml라 숫자가 김 (5000, 14500). 수량 입력칸 넓힘 */
+.final-qty-input { width: 116px; }
+.final-qty-input input { width: 80px; }
+.receipt-input { width: 124px; }
+.receipt-input input { width: 88px; }
+/* 홈 재고 부족 목록: 카페 품목 이름이 길어서 칸 넓힘 */
+.shortage-item-name { width: 128px; flex: none; }
+.shortage-item-name small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

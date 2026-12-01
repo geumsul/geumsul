@@ -47,6 +47,29 @@ function convertKeys(value: unknown, convert: (key: string) => string): unknown 
   return value;
 }
 
+/**
+ * 숫자 필드인데 문자열로 온 값을 숫자로 바꿈
+ * DB 수량이 numeric(12,3)이라 FastAPI가 "18.000"처럼 문자열로 줄 수 있음
+ * (그대로 두면 재고 비교가 틀리고 화면에 2400.000 g처럼 나옴)
+ */
+const NUMERIC_KEYS = new Set([
+  'quantity', 'stock', 'safetyStock', 'demand', 'recommended', 'final', 'ordered', 'received',
+  'price', 'amount', 'total', 'success', 'failed', 'itemCount', 'leadTimeDays', 'value',
+  'weeklyOrderAmount', 'weeklyOrderChangeRate', 'temperature',
+]);
+
+function fromServer(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(fromServer);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => {
+      const name = toCamel(key);
+      const parsed = NUMERIC_KEYS.has(name) && typeof entry === 'string' && /^-?\d+(\.\d+)?$/.test(entry) ? Number(entry) : fromServer(entry);
+      return [name, parsed];
+    }));
+  }
+  return value;
+}
+
 /* ---------- 실제 요청 ---------- */
 
 type RequestOptions = {
@@ -88,7 +111,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     if (response.status === 401) tokenStorage.clear();
     throw new ApiError(response.status, message);
   }
-  return convertKeys(data, toCamel) as T;
+  return fromServer(data) as T;
 }
 
 /* ---------- mock 전용 도우미 ---------- */
