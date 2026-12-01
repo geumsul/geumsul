@@ -124,7 +124,7 @@ def test_decimal_sales_csv(client):
         + "2026-11-03,라떼,NaN,100\n",    # 5행 NaN → 실패
     )
     assert body["saved"] is False and body["failed"] == 2
-    assert [e["row"] for e in body["errors"]] == [4, 5]
+    assert [e["row"] for e in body["failures"]] == [4, 5]
     assert client.get("/api/v1/sales/", headers=headers).json() == []
 
     # 정상 줄만 다시 올리면 같은 날짜 합산 2.75, 우유 2.75 × 200 = 550 차감

@@ -1,7 +1,8 @@
-"""메뉴 판매 CSV 업로드 (#29): 판매 저장 + 레시피대로 재료 재고 차감."""
+"""메뉴 판매 CSV 업로드 (#29): 판매 저장 + 레시피대로 재료 재고 차감 / 업로드 이력 (#54)."""
 from tests.utils import auth_headers, owner_with_store
 
 UPLOAD_URL = "/api/v1/sales/upload"
+UPLOADS_URL = "/api/v1/sales/uploads"
 SALES_URL = "/api/v1/sales/"
 HEADER = "sale_date,menu_name,quantity,revenue\n"
 
@@ -61,8 +62,11 @@ def test_upload_creates_sales_and_deducts_inventory(client):
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["saved"] is True
-    assert body["total_rows"] == 2
-    assert body["created"] == 2 and body["updated"] == 0 and body["failed"] == 0
+    assert body["total"] == 2 and body["success"] == 2 and body["failed"] == 0
+    assert body["created"] == 2 and body["updated"] == 0
+    assert body["failures"] == []
+    assert body["file_name"] == "sales.csv"
+    assert body["id"] and body["uploaded_at"]
 
     sales = client.get(SALES_URL, headers=headers).json()
     assert sorted((s["menu_id"], s["quantity"], s["revenue"]) for s in sales) == sorted([
@@ -189,7 +193,10 @@ def test_unknown_menu_rejects_whole_file(client):
     body = res.json()
     assert body["saved"] is False
     assert body["created"] == 0 and body["updated"] == 0 and body["failed"] == 1
-    assert body["errors"][0]["row"] == 3 and "없는메뉴" in body["errors"][0]["reason"]
+    failure = body["failures"][0]
+    assert failure["row"] == 3 and "없는메뉴" in failure["reason"]
+    assert failure["content"] == "2026-11-01,없는메뉴,1,1000"
+    assert failure["hint"]
 
     assert client.get(SALES_URL, headers=headers).json() == []
     assert stock(client, headers) == {"원두": 1000, "우유": 2000}
@@ -208,9 +215,9 @@ def test_invalid_rows_are_reported_and_nothing_saved(client):
     )
     body = upload(client, headers, csv_text.encode()).json()
     assert body["saved"] is False
-    assert body["total_rows"] == 5
+    assert body["total"] == 5 and body["success"] == 0
     assert body["failed"] == 4
-    assert [e["row"] for e in body["errors"]] == [3, 4, 5, 6]
+    assert [e["row"] for e in body["failures"]] == [3, 4, 5, 6]
 
     assert client.get(SALES_URL, headers=headers).json() == []
     assert stock(client, headers) == {"원두": 1000, "우유": 2000}
@@ -255,6 +262,49 @@ def test_missing_columns_rejected(client):
 def test_non_csv_rejected(client):
     headers, _ = setup(client)
     assert upload(client, headers, b"hello", filename="sales.xlsx").status_code == 400
+
+
+# ---------- 업로드 이력 (#54) ----------
+
+def test_upload_history_lists_all_uploads_newest_first(client):
+    headers, _ = setup(client)
+    first = upload(client, headers, (HEADER + "2026-11-01,아메리카노,3,13500\n").encode(), filename="nov01.csv").json()
+    second = upload(client, headers, (HEADER + "2026-11-02,없는메뉴,1,1000\n").encode(), filename="nov02.csv").json()
+
+    history = client.get(UPLOADS_URL, headers=headers).json()
+    assert [h["id"] for h in history] == [second["id"], first["id"]]  # 최신순
+    assert [(h["file_name"], h["saved"], h["total"], h["success"], h["failed"]) for h in history] == [
+        ("nov02.csv", False, 1, 0, 1),   # 저장 안 된 업로드도 이력에 남음
+        ("nov01.csv", True, 1, 1, 0),
+    ]
+    assert all(h["uploaded_at"] for h in history)
+
+
+def test_upload_history_limit(client):
+    headers, _ = setup(client)
+    for day in range(1, 4):
+        upload(client, headers, (HEADER + f"2026-11-0{day},아메리카노,1,4500\n").encode())
+
+    assert len(client.get(f"{UPLOADS_URL}?limit=2", headers=headers).json()) == 2
+    assert client.get(f"{UPLOADS_URL}?limit=0", headers=headers).status_code == 422
+
+
+def test_rejected_requests_are_not_in_history(client):
+    """헤더 오류·재고 부족(400)은 이력에 남지 않는다."""
+    headers, _ = setup(client)
+    assert upload(client, headers, b"sale_date,quantity\n2026-11-01,3\n").status_code == 400
+    assert upload(client, headers, (HEADER + "2026-11-01,아메리카노,100,450000\n").encode()).status_code == 400
+
+    assert client.get(UPLOADS_URL, headers=headers).json() == []
+
+
+def test_upload_history_only_my_store(client):
+    a, _ = setup(client, email="a@geumsul.com")
+    b, _ = setup(client, email="b@geumsul.com")
+    upload(client, a, (HEADER + "2026-11-01,아메리카노,3,13500\n").encode())
+
+    assert client.get(UPLOADS_URL, headers=b).json() == []
+    assert len(client.get(UPLOADS_URL, headers=a).json()) == 1
 
 
 # ---------- 조회 ----------
@@ -320,6 +370,7 @@ def test_cannot_delete_other_store_sale(client):
 
 def test_sales_require_token(client):
     assert client.get(SALES_URL).status_code == 401
+    assert client.get(UPLOADS_URL).status_code == 401
     assert client.post(UPLOAD_URL, files={"file": ("a.csv", b"x", "text/csv")}).status_code == 401
 
 
