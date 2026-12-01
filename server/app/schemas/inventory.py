@@ -3,6 +3,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.models.enums import ProductUnit
 from app.schemas.common import Quantity
 
 
@@ -10,7 +11,7 @@ from app.schemas.common import Quantity
 class InventoryResponse(BaseModel):
     product_id: int
     product_name: str
-    unit: Optional[str] = None
+    unit: Optional[ProductUnit] = None
     quantity: Quantity
     safety_stock: Quantity
     is_low_stock: bool                      # 현재 수량 <= 안전재고 (True 면 부족)

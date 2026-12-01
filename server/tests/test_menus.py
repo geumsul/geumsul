@@ -23,7 +23,7 @@ def americano(bean_id, cup_id, name="아메리카노"):
 def setup(client, email="owner@geumsul.com"):
     headers = owner_with_store(client, email=email)
     bean = create_product(client, headers, "원두", "g")
-    cup = create_product(client, headers, "컵", "개")
+    cup = create_product(client, headers, "컵", "ea")
     return headers, bean, cup
 
 
@@ -37,7 +37,7 @@ def test_create_menu_with_recipe(client):
     assert body["name"] == "아메리카노" and body["price"] == 4500 and body["is_active"] is True
     assert [(r["product_name"], r["unit"], r["quantity"]) for r in body["recipe"]] == [
         ("원두", "g", 18),
-        ("컵", "개", 1),
+        ("컵", "ea", 1),
     ]
 
 

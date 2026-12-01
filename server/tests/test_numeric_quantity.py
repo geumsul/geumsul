@@ -5,7 +5,7 @@ SALES_HEADER = "product_id,sale_date,quantity,revenue\n"
 
 
 def create_product(client, headers, name="우유", safety_stock=0) -> int:
-    res = client.post("/api/v1/products/", json={"name": name, "unit": "L", "safety_stock": safety_stock}, headers=headers)
+    res = client.post("/api/v1/products/", json={"name": name, "unit": "ml", "safety_stock": safety_stock}, headers=headers)
     assert res.status_code == 201, res.text
     return res.json()["id"]
 
