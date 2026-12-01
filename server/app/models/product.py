@@ -1,15 +1,47 @@
-from sqlalchemy import Column, Integer, Numeric, String, ForeignKey
+from sqlalchemy import Column, Enum, ForeignKey, Integer, Numeric, String
+
 from app.db.base import Base
+from app.models.enums import ProductCategory, ProductUnit, enum_values
+
 
 class Product(Base):
     __tablename__ = "products"
-    
+
     id = Column(Integer, primary_key=True, index=True)
     store_id = Column(Integer, ForeignKey("stores.id", ondelete="RESTRICT"), index=True, nullable=False)  # 어느 매장의 품목인지 (필수)
     supplier_id = Column(Integer, nullable=True)              # 어느 거래처에서 오는지
-    
+
     name = Column(String, index=True, nullable=False)         # 품목명
-    unit = Column(String, nullable=True)                      # 단위 (예: kg, box, ea)
+
+    # 기본 단위: g / ml / ea(개). 재고·레시피 수량이 전부 이 단위 기준
+    unit = Column(
+        Enum(
+            ProductUnit,
+            name="product_unit",
+            native_enum=False,
+            create_constraint=True,
+            values_callable=enum_values,
+            length=10,
+            validate_strings=True,
+        ),
+        nullable=True,
+    )
+    # 카테고리: 원두 / 유제품 / 시럽·소스 / 파우더 / 베이커리 / 일회용품 / 기타
+    category = Column(
+        Enum(
+            ProductCategory,
+            name="product_category",
+            native_enum=False,
+            create_constraint=True,
+            values_callable=enum_values,
+            length=20,
+            validate_strings=True,
+        ),
+        nullable=True,
+    )
+    unit_price = Column(Integer, nullable=True)               # 단가 (원) — 묶음 1개 가격 (예: 원두 1kg 봉지 25000원)
+    pack_size = Column(Numeric(12, 3), nullable=True)         # 묶음 단위 — 묶음 1개에 든 기본 단위 수량 (예: 1kg 봉지 → 1000 g)
+
     safety_stock = Column(Numeric(12, 3), default=0)          # 안전재고
     lead_time = Column(Integer, default=1)                    # 리드타임(발주 후 도착까지 걸리는 일수)
     expiration_date = Column(Integer, nullable=True)          # 유통기한(소비기한) - 일수 기준
