@@ -1,12 +1,12 @@
-# server/ 코드가 바뀐 PR / push 마다 자동으로 테스트 실행
+# server/ 코드(또는 이 워크플로 파일)가 바뀐 PR / push 마다 자동으로 테스트 실행
 name: server-ci
 
 on:
   push:
     branches: [main, develop]
-    paths: ["server/**"]
+    paths: ["server/**", ".github/workflows/server-ci.yml"]
   pull_request:
-    paths: ["server/**"]
+    paths: ["server/**", ".github/workflows/server-ci.yml"]
 
 jobs:
   test:
@@ -22,4 +22,14 @@ jobs:
           cache: pip
           cache-dependency-path: server/requirements.txt
       - run: pip install -r requirements.txt
+      # 마이그레이션 체인이 갈라지면(head 2개 이상) alembic upgrade head 가 실패한다. DB 없이 파일만 읽어서 검사
+      - name: Alembic head 1개 확인
+        run: |
+          heads="$(alembic heads)"
+          echo "$heads"
+          count="$(printf '%s\n' "$heads" | grep -c '(head)' || true)"
+          if [ "$count" -ne 1 ]; then
+            echo "::error::Alembic head 가 ${count}개입니다 (1개여야 함). 나중에 머지하는 PR의 down_revision 을 develop 의 현재 head 로 맞춰주세요."
+            exit 1
+          fi
       - run: pytest -q

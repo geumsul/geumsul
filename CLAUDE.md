@@ -100,6 +100,7 @@ model → `app/models/__init__.py`에 등록 → `alembic revision --autogenerat
 - 새 모델은 app/models/__init__.py에 등록 (app/db/base.py에 import하면 순환 import 발생)
 - 마이그레이션: alembic revision --autogenerate -m "설명" → 생성 파일 직접 검토 → alembic upgrade head
 - 마이그레이션 체인을 새로 만들거나 기존 리비전 파일을 지우지 말 것. 체인이 꼬였으면 승범에게 먼저 말하기
+- 마이그레이션 PR이 여러 개면 나중에 머지하는 PR이 머지 직전에 `down_revision`을 develop의 현재 head로 맞춘다 (CI가 `alembic heads`가 1개가 아니면 실패시킴)
 - 부분 유니크 인덱스는 리비전 파일에 postgresql_where가 있는지 확인
 - 수량 numeric(12,3), 금액 integer(원), float 금지
 - 시각은 timestamptz(UTC). 매장·품목은 물리 삭제 대신 is_active=false (현재 코드는 물리 삭제 — 리팩터 예정)
@@ -112,6 +113,7 @@ model → `app/models/__init__.py`에 등록 → `alembic revision --autogenerat
 
 ## 작업 흐름
 이슈 → develop 최신화 후 브랜치 → 코드 수정 → pytest + Swagger(/docs) 확인 → git status 후 파일 지정 add → 커밋·push → PR(base: develop) → 머지 후 브랜치 삭제 → 배포 시 학교 AWS EC2에서 pull 후 재기동
+- 작업을 시작하면 브랜치를 push하고 Draft PR(base: develop)을 먼저 연다 (누가 무엇을, 특히 어떤 마이그레이션을 작업 중인지 보이게)
 - PR 머지 시 `docs/integration-status.md`(프론트-백엔드 연동 현황표)를 갱신한다. API나 화면 연결 상태가 바뀌는 PR이면 같은 PR에서 고친다
 
 ## 디버깅 순서
