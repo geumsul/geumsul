@@ -36,7 +36,8 @@ docker compose up -d --build                  # DB + 서버 + 프론트 실행 (
 docker compose exec server alembic upgrade head   # DB 테이블 최신화
 ```
 
-- **compose로 띄우면 `server/.env`의 DATABASE_URL과 상관없이 항상 로컬 DB를 사용합니다. 공용 DB(Supabase) 마이그레이션은 승범만 합니다.**
+- **compose로 띄우면 `server/.env`의 DATABASE_URL과 상관없이 항상 로컬 DB를 사용합니다. 테스트 서버 DB(AWS RDS) 마이그레이션은 승범만 합니다.**
+- DB: 로컬: Docker PostgreSQL / 테스트 서버: AWS RDS
 - Swagger: http://localhost:8000/docs
 - 프론트(사장님 웹): http://localhost
 - 끄기: `docker compose down` (DB 데이터는 유지) / DB까지 초기화: `docker compose down -v`
@@ -44,16 +45,39 @@ docker compose exec server alembic upgrade head   # DB 테이블 최신화
 
 ## EC2 테스트 서버
 
-레포 루트에서 실행합니다. 프론트가 부를 API 주소를 넘겨서 빌드합니다.
+EC2에서는 DB 컨테이너 대신 **AWS RDS**를 씁니다. `docker-compose.ec2.yml`을 겹쳐서 실행하면 db 컨테이너는 뜨지 않고, server가 RDS에 SSL(`sslmode=require`)로 연결합니다. (Docker Compose 2.24 이상 필요: `docker compose version`으로 확인)
+
+### 1. 비밀값 파일 만들기 (EC2에서 처음 1번)
+
+레포 루트에 `.env` 파일을 만들고 RDS 접속 주소를 넣습니다. 이 파일은 `.gitignore` 처리돼 있어 **커밋되지 않습니다. 절대 레포에 올리지 마세요.**
 
 ```bash
-FRONTEND_API_URL=http://43.202.249.225:8000 docker compose up -d --build
-docker compose exec server alembic upgrade head
+cd ~/geumsul                 # 레포 루트
+nano .env                    # 아래 한 줄을 넣고 저장
+chmod 600 .env               # 내 계정만 읽을 수 있게
 ```
 
+```
+RDS_DATABASE_URL=postgresql://<사용자>:<비밀번호>@<RDS 엔드포인트>:5432/<DB 이름>
+```
+
+- RDS 엔드포인트는 AWS 콘솔 → RDS → 데이터베이스 → 연결 & 보안에서 확인합니다.
+- 비밀번호에 `@ : / ? #` 같은 특수문자가 있으면 URL 인코딩해야 합니다 (예: `@` → `%40`).
+- `server/.env`도 있어야 합니다 (`JWT_SECRET_KEY`, `CORS_ORIGINS` 등). 여기의 `DATABASE_URL`은 무시됩니다.
+
+### 2. 실행
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.ec2.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.ec2.yml exec server alembic upgrade head
+```
+
+- `RDS_DATABASE_URL`이 없으면 실행되지 않고 에러로 멈춥니다.
+- 프론트가 부를 API 주소는 기본값 `http://43.202.249.225:8000`으로 빌드됩니다. 바꾸려면 `.env`에 `FRONTEND_API_URL=...`을 추가합니다.
 - 프론트: http://43.202.249.225 / API: http://43.202.249.225:8000/docs
 - `server/.env`의 `CORS_ORIGINS`에 `http://43.202.249.225`가 있어야 합니다.
 - EC2 보안그룹 인바운드에 80, 8000 포트가 열려 있어야 합니다.
+- RDS 보안그룹 인바운드에 5432 포트를 **EC2 보안그룹에서만** 허용해야 합니다.
 
 ## 핵심 AI 기술
 - LightGBM / XGBoost 기반 수요예측

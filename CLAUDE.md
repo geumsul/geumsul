@@ -41,7 +41,7 @@ pytest tests/test_auth.py::test_login_and_me         # 테스트 하나
 
 여러 파일을 봐야 알 수 있는 내용:
 
-- **DB / 마이그레이션**: 실제 DB는 Supabase PostgreSQL이고 스키마는 **Alembic**으로 관리합니다 (`server/alembic/versions/`). `main.py`에서 `create_all`은 쓰지 않습니다. `alembic/env.py`는 `alembic.ini`가 아니라 `.env`의 `DATABASE_URL`을 읽습니다. `config.py`가 `postgresql://` / `postgres://` 주소를 자동으로 `postgresql+psycopg://`(psycopg3)로 바꿔줍니다. `DATABASE_URL`을 print/log 하지 마세요 (비밀번호 노출).
+- **DB / 마이그레이션**: DB는 로컬: Docker PostgreSQL / 테스트 서버: AWS RDS이고 (EC2는 `docker-compose.ec2.yml`을 겹쳐 실행) 스키마는 **Alembic**으로 관리합니다 (`server/alembic/versions/`). `main.py`에서 `create_all`은 쓰지 않습니다. `alembic/env.py`는 `alembic.ini`가 아니라 `.env`의 `DATABASE_URL`을 읽습니다. `config.py`가 `postgresql://` / `postgres://` 주소를 자동으로 `postgresql+psycopg://`(psycopg3)로 바꿔줍니다. `DATABASE_URL`을 print/log 하지 마세요 (비밀번호 노출).
 - **모델 등록**: 새 모델은 반드시 `app/models/__init__.py`에 import를 추가해야 합니다. 여기 없으면 Alembic autogenerate가 그 테이블을 **drop 하는 마이그레이션**을 만듭니다. `app/db/base.py`에는 `Base`만 두고 모델을 import하지 마세요 (순환 import).
 - **모델 스타일이 섞여 있음**: `User`, `Store`는 SQLAlchemy 2.0 `Mapped`/`mapped_column` 방식, 나머지 모델은 예전 `Column(...)` 방식입니다. 매장 소유 테이블은 모두 `store_id`로 `stores.id`에 FK가 걸려 있습니다 (`suppliers`는 `ON DELETE CASCADE`, 나머지는 `RESTRICT`).
 - **서비스 스타일**: 대부분 `XxxService` 클래스의 `@staticmethod`로 되어 있고 (`user_service`만 모듈 함수), 서비스 안에서 바로 `HTTPException`을 던집니다. 첫 인자로 `db: Session`, 그다음 `store_id`를 받습니다.
@@ -95,8 +95,8 @@ model → `app/models/__init__.py`에 등록 → `alembic revision --autogenerat
 - 커밋 전에 변경 요약을 보여주고 확인받을 것
 
 ## DB 규칙
-- DB: Supabase PostgreSQL (Session pooler). 스키마 설계 기준 문서: docs/db-schema.md (현재 코드와 다름: `docs/db-schema.md`는 빈 파일. `.env.example`과 `config.py` 기본값은 아직 SQLite이고, `server/README.md`도 SQLite·`db/base.py` 등록 기준의 옛 내용)
-- 스키마 변경은 Alembic으로만. 개발/운영 DB에는 create_all 금지 (테스트의 in-memory SQLite는 예외). Supabase 대시보드 직접 수정 금지
+- DB: 로컬: Docker PostgreSQL / 테스트 서버: AWS RDS. 스키마 설계 기준 문서: docs/db-schema.md (현재 코드와 다름: `docs/db-schema.md`는 빈 파일. `.env.example`과 `config.py` 기본값은 아직 SQLite이고, `server/README.md`도 SQLite·`db/base.py` 등록 기준의 옛 내용)
+- 스키마 변경은 Alembic으로만. 개발/운영 DB에는 create_all 금지 (테스트의 in-memory SQLite는 예외). RDS에 SQL 클라이언트로 스키마 직접 수정 금지
 - 새 모델은 app/models/__init__.py에 등록 (app/db/base.py에 import하면 순환 import 발생)
 - 마이그레이션: alembic revision --autogenerate -m "설명" → 생성 파일 직접 검토 → alembic upgrade head
 - 마이그레이션 체인을 새로 만들거나 기존 리비전 파일을 지우지 말 것. 체인이 꼬였으면 승범에게 먼저 말하기
