@@ -1,7 +1,7 @@
 # DB 스키마
 
 > 기준: `server/app/models/*` + Alembic head `b6e41d0c9a27` (2026-12-01 시점 코드)
-> 실제 DB는 Supabase PostgreSQL. 스키마 변경은 **Alembic으로만** 합니다.
+> 실제 DB는 PostgreSQL (로컬: Docker PostgreSQL / 테스트 서버: AWS RDS). 스키마 변경은 **Alembic으로만** 합니다.
 
 팀 DB 규칙과 다른 부분은 각 표에 **⚠️ 리팩터 예정**으로 표시하고, 맨 아래 [규칙과 다른 점](#규칙과-다른-점-리팩터-예정)에 모아 두었습니다.
 

@@ -9,7 +9,7 @@ email-validator>=2.2
 # ---- DB ----
 sqlalchemy>=2.0
 alembic>=1.13              # DB schema migration
-psycopg[binary]>=3.2      # PostgreSQL (Supabase) driver
+psycopg[binary]>=3.2      # PostgreSQL driver (local Docker / AWS RDS)
 
 # ---- Auth ----
 pyjwt>=2.9

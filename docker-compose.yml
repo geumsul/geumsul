@@ -33,7 +33,7 @@ services:
     restart: unless-stopped
     env_file: ./server/.env
     environment:
-      # env_file 보다 우선 적용 → server/.env 에 Supabase 주소가 있어도 compose 로 띄우면 항상 로컬 db 사용
+      # env_file 보다 우선 적용 → server/.env 에 다른 DB 주소가 있어도 compose 로 띄우면 항상 로컬 db 사용 (EC2 는 docker-compose.ec2.yml 이 RDS 로 덮어씀)
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-geumsul}:${POSTGRES_PASSWORD:-geumsul}@db:5432/${POSTGRES_DB:-geumsul}
     ports:
       - "8000:8000"
