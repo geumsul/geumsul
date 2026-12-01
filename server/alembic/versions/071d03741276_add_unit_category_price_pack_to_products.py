@@ -15,7 +15,7 @@
     group by unit;
 
 Revision ID: 071d03741276
-Revises: 369a2ff64e42
+Revises: 7de57870f855
 Create Date: 2026-12-01 17:10:00
 
 """
@@ -27,7 +27,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = '071d03741276'
-down_revision: Union[str, Sequence[str], None] = '369a2ff64e42'
+down_revision: Union[str, Sequence[str], None] = '7de57870f855'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
