@@ -20,7 +20,7 @@ def test_empty_store(client):
     assert body["pending_orders_count"] == 0
     assert body["this_week_order_count"] == 0
     assert body["this_week_order_quantity"] == 0
-    assert body["this_week_order_amount"] is None
+    assert body["this_week_order_amount"] == 0
     assert body["low_stock_count"] == 0 and body["low_stock_items"] == []
     assert body["today_sales_revenue"] == 0
     assert body["unread_alerts_count"] == 0
