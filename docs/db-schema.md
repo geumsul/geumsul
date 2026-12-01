@@ -1,6 +1,6 @@
 # DB 스키마
 
-> 기준: `server/app/models/*` + Alembic head `c7a3e9f2b15d` (2026-12-01 시점 코드)
+> 기준: `server/app/models/*` + Alembic head `d2f8a6c4e913` (2026-12-01 시점 코드)
 > 실제 DB는 PostgreSQL (로컬: Docker PostgreSQL / 테스트 서버: AWS RDS). 스키마 변경은 **Alembic으로만** 합니다.
 
 팀 DB 규칙과 다른 부분은 각 표에 **⚠️ 리팩터 예정**으로 표시하고, 맨 아래 [규칙과 다른 점](#규칙과-다른-점-리팩터-예정)에 모아 두었습니다.
@@ -90,8 +90,10 @@ orders 1 ── N order_items
 | safety_stock    | numeric(12,3)       | Y    | 0      | 안전재고                                                                                                                |
 | lead_time       | integer             | Y    | 1      | 리드타임 (발주 후 도착까지 일수)                                                                                        |
 | expiration_date | integer             | Y    |        | 유통기한 **일수** (날짜 아님)                                                                                           |
+| is_active       | boolean             | N    | true (DB) | false = 삭제된 품목 (논리 삭제, #41)                                                                                    |
 
-⚠️ `is_active` 없음 — 물리 삭제 방식
+- `DELETE /products/{id}`는 `is_active=false`로만 바꿈 → 재고·재고 이력·판매·발주 이력은 그대로 보존 (물리 삭제하면 FK 위반 500)
+- 삭제된 품목: 목록·재고 화면에서 숨김(`GET /products?include_inactive=true`면 포함), 상세·수정·삭제 404, 레시피에 추가 불가. 발주·판매 이력 조회에서는 그대로 보임
 
 ## menus — 메뉴 (카페)
 
@@ -113,7 +115,7 @@ orders 1 ── N order_items
 | ---------- | ------------- | ---- | ------ | ------------------------------------------------------------------------------------- |
 | id         | integer       | N    |        | PK                                                                                    |
 | menu_id    | integer       | N    |        | FK → `menus.id` **ON DELETE CASCADE**                                                 |
-| product_id | integer       | N    |        | FK → `products.id` **ON DELETE RESTRICT** (레시피에 쓰인 품목은 삭제 불가, API는 409) |
+| product_id | integer       | N    |        | FK → `products.id` **ON DELETE RESTRICT** (판매 중인 메뉴의 레시피에 쓰인 품목은 삭제 불가, API는 409) |
 | quantity   | numeric(12,3) | N    |        | 메뉴 1개당 사용량 (품목 단위 기준, 예: 원두 18 g)                                     |
 
 - unique `(menu_id, product_id)`
@@ -298,14 +300,15 @@ orders 1 ── N order_items
 | 9    | `071d03741276` | `products`에 `unit` 제한(g/ml/ea), `category`, `unit_price`, `pack_size` 추가 (#30)                 |
 | 10   | `279cb109eafe` | `menus.category` 추가 (#57)                                                                         |
 | 11   | `b6e41d0c9a27` | `sales.menu_id` 추가 (FK → menus), `sales.product_id` NULL 허용 (#29)                                |
-| 12   | `c7a3e9f2b15d` | `sales_uploads` 테이블 추가 (판매 CSV 업로드 이력, FK → stores) (#54) — **현재 head**             |
+| 12   | `c7a3e9f2b15d` | `sales_uploads` 테이블 추가 (판매 CSV 업로드 이력, FK → stores) (#54)                               |
+| 13   | `d2f8a6c4e913` | `products.is_active` 추가 (품목 논리 삭제, 기존 품목은 true) (#41) — **현재 head**                  |
 
 ## 규칙과 다른 점 (리팩터 예정)
 
 | 항목                 | 팀 규칙                        | 현재 코드                            | 대상                                                                              |
 | -------------------- | ------------------------------ | ------------------------------------ | --------------------------------------------------------------------------------- |
 | products.supplier_id | FK                             | FK 없음                              | products                                                                          |
-| 삭제 방식            | `is_active=false` (논리 삭제)  | 물리 삭제                            | stores, products                                                                  |
+| 삭제 방식            | `is_active=false` (논리 삭제)  | 물리 삭제 (삭제 API 없음)            | stores (products는 #41에서 논리 삭제로 변경)                                      |
 | enum                 | `Enum(..., native_enum=False)` | native enum `userrole`               | users.role                                                                        |
 | 상태값               | —                              | enum 없이 `varchar`                  | order_drafts.status, orders.status, inventory_logs.change_type, alerts.alert_type |
 | 재고 중복 방지       | —                              | `(store_id, product_id)` unique 없음 | inventory                                                                         |

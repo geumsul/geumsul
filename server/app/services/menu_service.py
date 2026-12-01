@@ -32,8 +32,10 @@ class MenuService:
             return []
         ids = {i.product_id for i in items}
         my_ids = {
-            pid for (pid,) in db.query(Product.id).filter(Product.store_id == store_id, Product.id.in_(ids)).all()
-        }
+            pid
+            for (pid,) in db.query(Product.id)
+            .filter(Product.store_id == store_id, Product.id.in_(ids), Product.is_active.is_(True))  # 삭제된 품목 X (#41)
+            .all()        }
         missing = sorted(ids - my_ids)
         if missing:
             raise HTTPException(

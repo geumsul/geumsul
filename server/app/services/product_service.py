@@ -2,7 +2,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.models.enums import ProductCategory
-from app.models.menu import MenuRecipe
+from app.models.menu import Menu, MenuRecipe
 from app.models.product import Product
 from app.models.supplier import Supplier
 from app.schemas.product import ProductCreate, ProductUpdate
@@ -35,18 +35,25 @@ class ProductService:
         return product
 
     @staticmethod
-    def get_products(db: Session, store_id: int, category: ProductCategory | None = None) -> list[Product]:
+    def get_products(
+        db: Session,
+        store_id: int,
+        category: ProductCategory | None = None,
+        include_inactive: bool = False,
+    ) -> list[Product]:
         query = db.query(Product).filter(Product.store_id == store_id)
+        if not include_inactive:
+            query = query.filter(Product.is_active.is_(True))
         if category is not None:
             query = query.filter(Product.category == category)
         return query.order_by(Product.id).all()
 
     @staticmethod
     def get_product(db: Session, store_id: int, product_id: int) -> Product:
-        # 다른 매장의 품목은 "없는 것"으로 취급 → 존재 여부도 노출하지 않도록 404
+        # 다른 매장의 품목, 삭제된(is_active=false) 품목은 "없는 것"으로 취급 → 404
         product = (
             db.query(Product)
-            .filter(Product.id == product_id, Product.store_id == store_id)
+            .filter(Product.id == product_id, Product.store_id == store_id, Product.is_active.is_(True))
             .first()
         )
         if not product:
@@ -70,14 +77,25 @@ class ProductService:
 
     @staticmethod
     def delete_product(db: Session, store_id: int, product_id: int) -> None:
+        """논리 삭제 (is_active=false, #41).
+
+        재고·재고 이력·판매·발주가 이 품목을 FK 로 가리키므로 행을 지우지 않는다.
+        (물리 삭제하면 Postgres 에서 FK 위반 → 500)
+        """
         product = ProductService.get_product(db, store_id, product_id)
 
-        # 메뉴 레시피에 쓰이는 품목은 지울 수 없다 (DB FK 도 RESTRICT 라 그냥 지우면 500)
-        if db.query(MenuRecipe.id).filter(MenuRecipe.product_id == product.id).first():
+        # 판매 중인 메뉴의 레시피에 쓰이는 품목은 지울 수 없다 (판매 업로드 때 재고 차감이 꼬임)
+        used = (
+            db.query(MenuRecipe.id)
+            .join(Menu, MenuRecipe.menu_id == Menu.id)
+            .filter(MenuRecipe.product_id == product.id, Menu.is_active.is_(True))
+            .first()
+        )
+        if used:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="메뉴 레시피에서 사용 중인 품목입니다. 레시피에서 먼저 빼주세요.",
             )
 
-        db.delete(product)
+        product.is_active = False
         db.commit()

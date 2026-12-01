@@ -30,8 +30,9 @@ def get_products(
     store: CurrentStore,
     db: DbSession,
     category: Optional[ProductCategory] = Query(default=None, description="카테고리로 거르기 (예: bean)"),
+    include_inactive: bool = Query(default=False, description="true 면 삭제된 품목도 포함"),
 ):
-    return ProductService.get_products(db, store.id, category)
+    return ProductService.get_products(db, store.id, category, include_inactive)
 
 
 @router.get("/{product_id}", response_model=ProductResponse)
@@ -46,5 +47,9 @@ def update_product(product_id: int, data: ProductUpdate, store: CurrentStore, db
 
 @router.delete("/{product_id}")
 def delete_product(product_id: int, store: CurrentStore, db: DbSession):
+    """품목 삭제 (논리 삭제). 재고·판매·발주 이력은 그대로 남고, 목록·재고 화면에서만 사라진다.
+
+    판매 중인 메뉴의 레시피에 쓰이는 품목은 409.
+    """
     ProductService.delete_product(db, store.id, product_id)
     return {"message": "품목이 성공적으로 삭제되었습니다."}

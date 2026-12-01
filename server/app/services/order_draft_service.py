@@ -121,8 +121,10 @@ class OrderDraftService:
     def create_dummy_draft(db: Session, store_id: int) -> dict:
         """[테스트용] AI(승범 담당)가 초안을 만들었다고 가정하고 품목 1개짜리 초안을 만든다."""
         product = (
-            db.query(Product).filter(Product.store_id == store_id).order_by(Product.id).first()
-        )
+            db.query(Product)
+            .filter(Product.store_id == store_id, Product.is_active.is_(True))
+            .order_by(Product.id)
+            .first()        )
         if not product:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="매장에 등록된 품목이 없습니다.")
 

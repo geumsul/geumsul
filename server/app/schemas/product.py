@@ -43,6 +43,7 @@ class ProductResponse(ProductBase):
 
     id: int
     store_id: int
+    is_active: bool = True   # false = 삭제된 품목 (include_inactive=true 로 조회할 때만 나옴)
 
 
 class OptionItem(BaseModel):

@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Enum, ForeignKey, Integer, Numeric, String
+from sqlalchemy import Boolean, Column, Enum, ForeignKey, Integer, Numeric, String, text
 
 from app.db.base import Base
 from app.models.enums import ProductCategory, ProductUnit, enum_values
@@ -45,3 +45,6 @@ class Product(Base):
     safety_stock = Column(Numeric(12, 3), default=0)          # 안전재고
     lead_time = Column(Integer, default=1)                    # 리드타임(발주 후 도착까지 걸리는 일수)
     expiration_date = Column(Integer, nullable=True)          # 유통기한(소비기한) - 일수 기준
+
+    # false = 삭제된 품목 (논리 삭제, #41). 재고·판매·발주 이력이 이 품목을 가리키므로 행은 남긴다
+    is_active = Column(Boolean, nullable=False, default=True, server_default=text("true"))
