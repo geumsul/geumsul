@@ -1,6 +1,6 @@
 # DB 스키마
 
-> 기준: `server/app/models/*` + Alembic head `7de57870f855` (2026-12-01 시점 코드)
+> 기준: `server/app/models/*` + Alembic head `279cb109eafe` (2026-12-01 시점 코드)
 > 실제 DB는 Supabase PostgreSQL. 스키마 변경은 **Alembic으로만** 합니다.
 
 팀 DB 규칙과 다른 부분은 각 표에 **⚠️ 리팩터 예정**으로 표시하고, 맨 아래 [규칙과 다른 점](#규칙과-다른-점-리팩터-예정)에 모아 두었습니다.
@@ -91,14 +91,15 @@ orders 1 ── N order_items
 
 ## menus — 메뉴 (카페)
 
-| 컬럼       | 타입         | NULL | 기본값       | 설명                                    |
-| ---------- | ------------ | ---- | ------------ | --------------------------------------- |
-| id         | integer      | N    |              | PK                                      |
-| store_id   | integer      | N    |              | FK → `stores.id` **ON DELETE RESTRICT** |
-| name       | varchar(100) | N    |              | 메뉴명 (POS 메뉴 이름과 같게)           |
-| price      | integer      | Y    |              | 판매가 (원)                             |
-| is_active  | boolean      | N    | true (DB)    | false = 삭제된 메뉴 (논리 삭제)         |
-| created_at | timestamptz  | N    | `now()` (DB) |                                         |
+| 컬럼       | 타입         | NULL | 기본값       | 설명                                         |
+| ---------- | ------------ | ---- | ------------ | -------------------------------------------- |
+| id         | integer      | N    |              | PK                                           |
+| store_id   | integer      | N    |              | FK → `stores.id` **ON DELETE RESTRICT**      |
+| name       | varchar(100) | N    |              | 메뉴명 (POS 메뉴 이름과 같게)                |
+| category   | varchar(50)  | Y    |              | 분류 (예: 커피 / 논커피 / 디저트), 자유 입력 |
+| price      | integer      | Y    |              | 판매가 (원)                                  |
+| is_active  | boolean      | N    | true (DB)    | false = 삭제된 메뉴 (논리 삭제)              |
+| created_at | timestamptz  | N    | `now()` (DB) |                                              |
 
 - 부분 유니크 인덱스 `uq_menus_store_id_name_active`: `(store_id, name) WHERE is_active` — 판매 중인 메뉴끼리만 이름 중복 금지
 
@@ -220,16 +221,16 @@ orders 1 ── N order_items
 
 ## model_versions — AI 모델 버전
 
-| 컬럼       | 타입        | NULL | 기본값       | 설명                                                 |
-| ---------- | ----------- | ---- | ------------ | ---------------------------------------------------- |
-| id         | integer     | N    |              | PK                                                   |
-| name       | varchar(50) | N    |              | 모델 종류 (예: `menu_demand`)                        |
-| version    | varchar(50) | N    |              | 버전 (예: `2026.12.01`)                              |
-| algorithm  | varchar(50) | N    |              | 알고리즘 (예: `prophet`, `lightgbm`)                 |
-| metrics    | jsonb       | Y    |              | 평가 지표 (예: `{"mape": 0.18, "rmse": 4.2}`)        |
-| is_active  | boolean     | N    | false (DB)   | 지금 쓰는 버전이면 true                              |
-| trained_at | timestamptz | Y    |              | 학습 시각                                            |
-| created_at | timestamptz | N    | `now()` (DB) |                                                      |
+| 컬럼       | 타입        | NULL | 기본값       | 설명                                          |
+| ---------- | ----------- | ---- | ------------ | --------------------------------------------- |
+| id         | integer     | N    |              | PK                                            |
+| name       | varchar(50) | N    |              | 모델 종류 (예: `menu_demand`)                 |
+| version    | varchar(50) | N    |              | 버전 (예: `2026.12.01`)                       |
+| algorithm  | varchar(50) | N    |              | 알고리즘 (예: `prophet`, `lightgbm`)          |
+| metrics    | jsonb       | Y    |              | 평가 지표 (예: `{"mape": 0.18, "rmse": 4.2}`) |
+| is_active  | boolean     | N    | false (DB)   | 지금 쓰는 버전이면 true                       |
+| trained_at | timestamptz | Y    |              | 학습 시각                                     |
+| created_at | timestamptz | N    | `now()` (DB) |                                               |
 
 - unique `(name, version)`
 - 부분 유니크 인덱스 `uq_model_versions_name_active`: `(name) WHERE is_active` — 모델 종류별 활성 버전은 1개만
@@ -237,18 +238,18 @@ orders 1 ── N order_items
 
 ## forecasts — 메뉴 판매량 예측
 
-| 컬럼             | 타입          | NULL | 기본값       | 설명                                                    |
-| ---------------- | ------------- | ---- | ------------ | ------------------------------------------------------- |
-| id               | integer       | N    |              | PK                                                      |
-| store_id         | integer       | N    |              | FK → `stores.id` **ON DELETE RESTRICT**                 |
+| 컬럼             | 타입          | NULL | 기본값       | 설명                                                      |
+| ---------------- | ------------- | ---- | ------------ | --------------------------------------------------------- |
+| id               | integer       | N    |              | PK                                                        |
+| store_id         | integer       | N    |              | FK → `stores.id` **ON DELETE RESTRICT**                   |
 | menu_id          | integer       | N    |              | FK → `menus.id` **ON DELETE RESTRICT** (메뉴는 논리 삭제) |
-| model_version_id | integer       | N    |              | FK → `model_versions.id` **ON DELETE RESTRICT** (index) |
-| target_date      | date          | N    |              | 예측 대상 날짜 (AI 출력의 `ds`)                         |
-| predicted_qty    | numeric(12,3) | N    |              | 예측 판매량 (AI 출력의 `predicted_qty`)                 |
-| lower_qty        | numeric(12,3) | Y    |              | 예측 하한 (콜드 스타트면 NULL 가능)                     |
-| upper_qty        | numeric(12,3) | Y    |              | 예측 상한                                               |
-| is_cold_start    | boolean       | N    | false (DB)   | 판매 이력이 부족해 대체 방식으로 예측했으면 true        |
-| generated_at     | timestamptz   | N    | `now()` (DB) | 예측 생성 시각                                          |
+| model_version_id | integer       | N    |              | FK → `model_versions.id` **ON DELETE RESTRICT** (index)   |
+| target_date      | date          | N    |              | 예측 대상 날짜 (AI 출력의 `ds`)                           |
+| predicted_qty    | numeric(12,3) | N    |              | 예측 판매량 (AI 출력의 `predicted_qty`)                   |
+| lower_qty        | numeric(12,3) | Y    |              | 예측 하한 (콜드 스타트면 NULL 가능)                       |
+| upper_qty        | numeric(12,3) | Y    |              | 예측 상한                                                 |
+| is_cold_start    | boolean       | N    | false (DB)   | 판매 이력이 부족해 대체 방식으로 예측했으면 true          |
+| generated_at     | timestamptz   | N    | `now()` (DB) | 예측 생성 시각                                            |
 
 - unique `(menu_id, target_date, model_version_id)` — 같은 메뉴·날짜·모델 버전으로 다시 예측하면 덮어씀 (upsert 기준)
 - index `(store_id, target_date)` — 매장의 기간별 예측 조회
@@ -267,7 +268,8 @@ orders 1 ── N order_items
 | 5    | `5371f5788c17` | 수량 컬럼 12개 integer → `numeric(12,3)` (downgrade 시 소수점 반올림 손실)        |
 | 6    | `d8b2bb64c1b7` | 매장 소유 테이블 8개 `store_id` FK 추가 (ON DELETE RESTRICT, 고아 행 있으면 실패) |
 | 7    | `369a2ff64e42` | `menus`, `menu_recipes` 추가 (#28)                                                |
-| 8    | `7de57870f855` | `model_versions`, `forecasts` 추가 (#36) — **현재 head**                          |
+| 8    | `7de57870f855` | `model_versions`, `forecasts` 추가 (#36)                                          |
+| 9    | `279cb109eafe` | `menus.category` 추가 (#57) — **현재 head**                                       |
 
 ## 규칙과 다른 점 (리팩터 예정)
 
