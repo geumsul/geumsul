@@ -49,7 +49,7 @@ function InventoryModal({ item, mode, onClose, onSaved }: { item: InventoryItem;
           </label>
           <label className="modal-field">
             <span>{isDisposal ? '폐기 사유 및 메모' : '조정 메모'} <em>{isDisposal ? '필수' : '선택'}</em></span>
-            <textarea value={memo} onChange={(event) => setMemo(event.target.value)} placeholder={isDisposal ? '예: 유통기한 경과로 폐기' : '예: 월말 정기 재고 실사'} required={isDisposal} maxLength={100} />
+            <textarea value={memo} onChange={(event) => setMemo(event.target.value)} placeholder={isDisposal ? '예: 우유 2팩 유통기한 지나서 폐기' : '예: 마감 후 재고 실사'} required={isDisposal} maxLength={100} />
             <small className="memo-count">{memo.length} / 100자</small>
           </label>
           {quantity && (

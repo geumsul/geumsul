@@ -6,7 +6,7 @@ let user: User = { id: 1, name: '김사장', email: 'owner@orderfit.kr' };
 /** mock 매장. 회원가입하면 null로 바뀌어서 매장 등록 화면부터 시작함 */
 // 이번 접속에서 매장 등록했는지 (빈 데이터 모드에서도 등록한 매장은 보여주려고)
 let registeredNow = false;
-let store: Store | null = { id: 1, name: '맛있는 한상 본점', businessType: '한식', address: '서울특별시 마포구 월드컵북로 21' };
+let store: Store | null = { id: 1, name: '오더핏 커피 본점', businessType: 'cafe', address: '서울특별시 마포구 월드컵북로 21' };
 
 export const accountMock = {
   login: () => ({ accessToken: 'mock-access-token' }),
@@ -18,12 +18,12 @@ export const accountMock = {
   me: () => user,
   getStore: () => store,
   registeredNow: () => registeredNow,
-  createStore: (input: StoreInput) => {
+  createStore: (input: StoreInput & { businessType: string }) => {
     store = { id: 1, ...input };
     registeredNow = true;
     return store;
   },
-  updateStore: (input: StoreInput) => {
+  updateStore: (input: StoreInput & { businessType: string }) => {
     store = { id: store?.id ?? 1, ...input };
     return store;
   },

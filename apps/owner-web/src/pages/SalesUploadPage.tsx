@@ -13,7 +13,7 @@ function downloadTemplate() {
   const url = URL.createObjectURL(new Blob([`﻿${salesApi.template()}`], { type: 'text/csv;charset=utf-8' }));
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'OrderFit_판매데이터_양식.csv';
+  link.download = 'OrderFit_메뉴판매_양식.csv';
   link.click();
   URL.revokeObjectURL(url);
 }
@@ -76,11 +76,11 @@ export function SalesUploadPage() {
 
   return (
     <div className="content sales-upload-page">
-      <PageHeading title="판매 데이터 업로드" description="판매 내역을 올리면 AI가 다음 발주량을 더 정확하게 예측해요." />
+      <PageHeading title="판매 데이터 업로드" description="메뉴별 판매 수량을 올리면 레시피로 재료 사용량을 계산해서 AI가 발주량을 예측해요." />
 
       <section className="upload-card">
         <div className="upload-card-heading">
-          <div><h2>CSV 파일 업로드</h2><p>하루 영업이 끝난 뒤 판매 데이터를 올려주세요.</p></div>
+          <div><h2>메뉴 판매 CSV 업로드</h2><p>하루 영업이 끝난 뒤 POS에서 받은 메뉴별 판매 수량을 올려주세요.</p></div>
           <button onClick={downloadTemplate}><Icon name="upload" size={17} /> CSV 양식 다운로드</button>
         </div>
         <div
@@ -97,9 +97,21 @@ export function SalesUploadPage() {
             : <><strong>CSV 파일을 여기에 끌어다 놓으세요</strong><p>또는 클릭해서 내 컴퓨터에서 파일을 선택하세요.</p><button type="button">파일 선택하기</button><small>CSV 형식 · 최대 10MB</small></>}
         </div>
         <div className="upload-guide">
-          <span><Icon name="check" size={15} /> 첫 행에는 항목명이 있어야 해요</span>
-          <span><Icon name="check" size={15} /> 날짜는 YYYY-MM-DD 형식으로 입력해주세요</span>
-          <span><Icon name="check" size={15} /> 품목명은 등록된 품목과 같아야 해요</span>
+          <span><Icon name="check" size={15} /> 첫 행은 판매일자, 메뉴명, 판매수량</span>
+          <span><Icon name="check" size={15} /> 날짜는 YYYY-MM-DD 형식</span>
+          <span><Icon name="check" size={15} /> 메뉴명은 메뉴·레시피에 등록된 이름과 같아야 해요</span>
+          <span><Icon name="check" size={15} /> 판매수량은 잔(개) 수</span>
+        </div>
+        {/* 양식 예시. 다운로드 받는 파일이랑 같은 내용 */}
+        <div className="csv-example">
+          <p>CSV 예시</p>
+          <table>
+            <thead><tr><th>판매일자</th><th>메뉴명</th><th className="right">판매수량</th></tr></thead>
+            <tbody>{salesApi.template().trim().split('\n').slice(1).map((line) => {
+              const [date, menu, quantity] = line.split(',');
+              return <tr key={menu}><td>{date}</td><td>{menu}</td><td className="right">{quantity}</td></tr>;
+            })}</tbody>
+          </table>
         </div>
         {uploadError && <p className="form-error"><Icon name="alert" size={16} />{uploadError}</p>}
       </section>
@@ -109,7 +121,7 @@ export function SalesUploadPage() {
       <section className="upload-history-card">
         <div className="history-heading"><div><h2>최근 업로드 이력</h2><p>최근 30일간 업로드한 판매 데이터예요.</p></div></div>
         <AsyncView state={history} isEmpty={(list) => list.length === 0}
-          empty={<EmptyState icon="upload" title="아직 올린 판매 데이터가 없어요" description="CSV 양식을 받아서 첫 판매 데이터를 올려보세요." />}>
+          empty={<EmptyState icon="upload" title="아직 올린 판매 데이터가 없어요" description="CSV 양식을 받아서 첫 메뉴 판매 데이터를 올려보세요." />}>
           {(list) => (
             <table className="history-table">
               <thead><tr><th>업로드 일시</th><th>파일명</th><th className="right">전체 행</th><th className="right">성공</th><th className="right">실패</th><th>처리 상태</th></tr></thead>

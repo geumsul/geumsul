@@ -1,23 +1,32 @@
 import type { Item, ItemInput } from '../types';
 
+/** 카페 재료. 원두·파우더는 g, 우유·시럽은 ml, 컵·뚜껑은 개 단위 */
 const items: Item[] = [
-  { id: 1, name: '양파', category: '채소', unit: 'kg', bundle: '1망 = 10kg', safetyStock: 5, leadTimeDays: 1, supplier: '신선유통' },
-  { id: 2, name: '대파', category: '채소', unit: '단', bundle: '1박스 = 10단', safetyStock: 5, leadTimeDays: 1, supplier: '신선유통' },
-  { id: 3, name: '돼지고기 앞다리살', category: '육류', unit: 'kg', bundle: '1박스 = 10kg', safetyStock: 8, leadTimeDays: 2, supplier: '우리축산' },
-  { id: 4, name: '두부', category: '가공식품', unit: '개', bundle: '1박스 = 20개', safetyStock: 10, leadTimeDays: 1, supplier: '한결식품' },
-  { id: 5, name: '계란', category: '유제품·난류', unit: '판', bundle: '1박스 = 6판', safetyStock: 3, leadTimeDays: 1, supplier: '바른계란' },
-  { id: 6, name: '고춧가루', category: '양념·소스', unit: 'kg', bundle: '1봉 = 1kg', safetyStock: 2, leadTimeDays: 3, supplier: '한결식품' },
-  { id: 7, name: '쌀', category: '곡류', unit: '포대', bundle: '1포대 = 20kg', safetyStock: 2, leadTimeDays: 2, supplier: '좋은쌀상회' },
-  { id: 8, name: '참기름', category: '양념·소스', unit: '병', bundle: '1박스 = 12병', safetyStock: 4, leadTimeDays: 2, supplier: '한결식품' },
+  { id: 1, name: '원두 (하우스 블렌드)', category: '원두', unit: 'g', bundle: '1봉 = 1,000g', safetyStock: 3000, leadTimeDays: 2, supplier: '빈스로스터리' },
+  { id: 2, name: '디카페인 원두', category: '원두', unit: 'g', bundle: '1봉 = 500g', safetyStock: 1000, leadTimeDays: 3, supplier: '빈스로스터리' },
+  { id: 3, name: '우유', category: '유제품', unit: 'ml', bundle: '1팩 = 1,000ml', safetyStock: 10000, leadTimeDays: 1, supplier: '서울우유대리점' },
+  { id: 4, name: '오트밀크', category: '유제품', unit: 'ml', bundle: '1팩 = 1,000ml', safetyStock: 3000, leadTimeDays: 2, supplier: '서울우유대리점' },
+  { id: 5, name: '휘핑크림', category: '유제품', unit: 'ml', bundle: '1팩 = 500ml', safetyStock: 1000, leadTimeDays: 1, supplier: '서울우유대리점' },
+  { id: 6, name: '바닐라 시럽', category: '시럽·소스', unit: 'ml', bundle: '1병 = 1,000ml', safetyStock: 500, leadTimeDays: 3, supplier: '카페유통' },
+  { id: 7, name: '초코 소스', category: '시럽·소스', unit: 'g', bundle: '1병 = 1,900g', safetyStock: 600, leadTimeDays: 3, supplier: '카페유통' },
+  { id: 8, name: '연유', category: '시럽·소스', unit: 'g', bundle: '1통 = 500g', safetyStock: 300, leadTimeDays: 3, supplier: '카페유통' },
+  { id: 9, name: '녹차 파우더', category: '파우더', unit: 'g', bundle: '1봉 = 500g', safetyStock: 300, leadTimeDays: 3, supplier: '카페유통' },
+  { id: 10, name: '아이스컵 16oz', category: '포장재', unit: '개', bundle: '1박스 = 1,000개', safetyStock: 300, leadTimeDays: 2, supplier: '패키지몰' },
+  { id: 11, name: '핫컵 12oz', category: '포장재', unit: '개', bundle: '1박스 = 1,000개', safetyStock: 300, leadTimeDays: 2, supplier: '패키지몰' },
+  { id: 12, name: '컵 뚜껑', category: '포장재', unit: '개', bundle: '1박스 = 1,000개', safetyStock: 500, leadTimeDays: 2, supplier: '패키지몰' },
+  { id: 13, name: '빨대', category: '포장재', unit: '개', bundle: '1봉 = 500개', safetyStock: 300, leadTimeDays: 2, supplier: '패키지몰' },
+  { id: 14, name: '크루아상', category: '베이커리', unit: '개', bundle: '1박스 = 20개', safetyStock: 10, leadTimeDays: 1, supplier: '브레드팩토리' },
+  { id: 15, name: '치즈케이크', category: '베이커리', unit: '조각', bundle: '1판 = 12조각', safetyStock: 6, leadTimeDays: 1, supplier: '브레드팩토리' },
 ];
 
 /** 품목 추가 화면에서 고르는 목록 */
-export const ITEM_CATEGORIES = ['채소', '육류', '수산물', '곡류', '유제품·난류', '가공식품', '양념·소스', '기타'];
-export const ITEM_UNITS = ['kg', '개', '박스', '단', '판', '병', '포대'];
-export const SUPPLIERS = ['신선유통', '우리축산', '한결식품', '바른계란', '좋은쌀상회'];
+export const ITEM_CATEGORIES = ['원두', '유제품', '시럽·소스', '파우더', '포장재', '베이커리', '기타'];
+export const ITEM_UNITS = ['g', 'ml', '개', '조각', 'kg', 'L'];
+export const SUPPLIERS = ['빈스로스터리', '서울우유대리점', '카페유통', '패키지몰', '브레드팩토리'];
 
 export const itemsMock = {
   list: () => items,
+  find: (id: number) => items.find((item) => item.id === id),
   create: (input: ItemInput) => {
     const item = { id: Math.max(0, ...items.map((entry) => entry.id)) + 1, ...input };
     items.push(item);

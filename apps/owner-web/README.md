@@ -1,6 +1,8 @@
 # OrderFit 사장님 웹 (owner-web)
 
-React + Vite + TypeScript
+카페 사장님용 AI 자동발주 웹. React + Vite + TypeScript
+
+MVP 범위: 업종은 카페만 (매장 등록 때 `business_type="cafe"`로 고정), 입고는 한 번에 확인 (부분 입고 없음), 만료된 초안은 안 보여줌
 
 ## 실행
 
@@ -26,6 +28,16 @@ VITE_API_BASE_URL=http://localhost:8000
 ```
 
 바꾼 다음엔 `npm run dev` 다시 켜야 적용됨
+
+### 판매 데이터 CSV 형식
+
+메뉴 단위로 올림. 재료 사용량은 메뉴·레시피에 적은 양으로 계산함
+
+```csv
+판매일자,메뉴명,판매수량
+2026-11-30,아메리카노,42
+2026-11-30,카페라떼,18
+```
 
 ### 빈 데이터 · 에러 · 로딩 화면 확인
 

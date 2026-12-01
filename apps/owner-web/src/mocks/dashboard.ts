@@ -4,7 +4,8 @@ import { draftsMock } from './drafts';
 import { inventoryMock } from './inventory';
 import { ordersMock } from './orders';
 
-const weeklySales = [1280000, 1050000, 1420000, 1580000, 1490000, 1760000, 1920000];
+/** 최근 7일 카페 매출 (원) */
+const weeklySales = [612000, 548000, 583000, 571000, 604000, 698000, 742000];
 
 /** 대시보드는 다른 mock 데이터로 계산함 (화면끼리 숫자 맞게) */
 export const dashboardMock = {
@@ -18,7 +19,7 @@ export const dashboardMock = {
       weeklyOrderAmount: empty ? 0 : ordersMock.list().reduce((sum, order) => sum + order.amount, 0),
       weeklyOrderChangeRate: empty ? null : -6.2,
       weeklySales: empty ? [] : weeklySales.map((amount, index) => ({ date: day(index - 6), amount })),
-      weather: empty ? null : { region: '서울 마포구', temperature: 18, summary: '오후 비 예보' },
+      weather: null, // 날씨 카드는 MVP에서 숨김
     };
   },
 };

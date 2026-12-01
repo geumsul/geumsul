@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react';
 import { storesApi } from '../api';
 import type { Store } from '../types';
 import { useAsync } from '../hooks/useAsync';
-import { BUSINESS_TYPES } from '../constants';
 import { Icon } from '../components/Icon';
 import { PageHeading } from '../components/PageHeading';
 import { AsyncView, EmptyState } from '../components/StateView';
@@ -10,7 +9,6 @@ import { AsyncView, EmptyState } from '../components/StateView';
 /** 매장 정보 수정 폼 */
 function StoreForm({ store, onSaved }: { store: Store; onSaved: (store: Store) => void }) {
   const [name, setName] = useState(store.name);
-  const [businessType, setBusinessType] = useState(store.businessType);
   const [address, setAddress] = useState(store.address);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -21,7 +19,7 @@ function StoreForm({ store, onSaved }: { store: Store; onSaved: (store: Store) =
     setSaving(true);
     setError('');
     try {
-      onSaved(await storesApi.update({ name, businessType, address }));
+      onSaved(await storesApi.update({ name, address }));
       setSaved(true);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '저장하지 못했어요.');
@@ -37,24 +35,14 @@ function StoreForm({ store, onSaved }: { store: Store; onSaved: (store: Store) =
         <span>매장명 <em>필수</em></span>
         <input id="settings-store-name" value={name} onChange={(event) => setName(event.target.value)} required />
       </label>
-      <fieldset className="business-field">
-        <legend>업종 <em>필수</em></legend>
-        <div className="business-options">
-          {BUSINESS_TYPES.map((type) => (
-            <button type="button" key={type} className={businessType === type ? 'selected' : ''} onClick={() => { setBusinessType(type); setSaved(false); }}>
-              {businessType === type && <Icon name="check" size={15} />}{type}
-            </button>
-          ))}
-        </div>
-      </fieldset>
       <label className="onboarding-field" htmlFor="settings-address">
-        <span>매장 주소 <em>필수</em></span>
+        <span>매장 위치 <em>필수</em></span>
         <div className="address-input">
           <input id="settings-address" value={address} readOnly required />
           {/* TODO: 주소 검색 붙이기 (react-daum-postcode) */}
           <button type="button" onClick={() => { setAddress('서울특별시 마포구 양화로 45'); setSaved(false); }}>주소 검색</button>
         </div>
-        <small>주소를 바꾸면 날씨·상권 데이터도 새 주소 기준으로 다시 반영돼요.</small>
+        <small>위치를 바꾸면 날씨·상권 데이터도 새 위치 기준으로 다시 반영돼요.</small>
       </label>
       {error && <p className="form-error"><Icon name="alert" size={16} />{error}</p>}
       <div className="settings-actions"><button className="onboarding-submit" type="submit" disabled={saving}>{saving ? '저장 중...' : '변경 내용 저장'}</button></div>
@@ -67,7 +55,7 @@ export function StoreSettingsPage({ onStoreChange, onRegisterStore }: { onStoreC
   const store = useAsync(() => storesApi.getMine(), []);
   return (
     <div className="content store-settings">
-      <PageHeading title="매장 설정" description="매장 기본 정보를 확인하고 수정하세요." />
+      <PageHeading title="매장 설정" description="매장 이름과 위치를 확인하고 수정하세요." />
       <AsyncView state={store} isEmpty={(value) => value === null}
         empty={<EmptyState icon="home" title="등록된 매장이 없어요" description="매장을 등록해야 발주 추천을 받을 수 있어요."
           action={<button type="button" onClick={onRegisterStore}><Icon name="plus" size={16} /> 매장 등록하기</button>} />}>
