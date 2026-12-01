@@ -1,0 +1,132 @@
+import { useRef, useState } from 'react';
+import { salesApi } from '../api';
+import type { SalesUploadResult } from '../types';
+import { useAsync } from '../hooks/useAsync';
+import { formatDateTime } from '../utils/format';
+import { Icon } from '../components/Icon';
+import { PageHeading } from '../components/PageHeading';
+import { StatusBadge } from '../components/StatusBadge';
+import { AsyncView, EmptyState } from '../components/StateView';
+
+/** CSV 양식 다운로드. BOM은 엑셀 한글 깨짐 방지용 */
+function downloadTemplate() {
+  const url = URL.createObjectURL(new Blob([`﻿${salesApi.template()}`], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'OrderFit_판매데이터_양식.csv';
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+/** 업로드 결과 카드 */
+function UploadResult({ result }: { result: SalesUploadResult }) {
+  return (
+    <section className="upload-result-card">
+      <div className="result-heading">
+        <div><span className="result-file-icon"><Icon name="items" size={22} /></span><div><h2>업로드 결과</h2><p>{result.fileName} · 방금 전</p></div></div>
+        <StatusBadge tone={result.failed ? 'warning' : 'success'}>{result.failed ? '일부 확인 필요' : '모두 성공'}</StatusBadge>
+      </div>
+      <div className="result-summary">
+        <div><span className="summary-icon total-icon"><Icon name="items" size={20} /></span><p>전체 행<strong>{result.total} <small>건</small></strong></p></div>
+        <div><span className="summary-icon success-icon"><Icon name="check" size={20} /></span><p>성공<strong>{result.success} <small>건</small></strong></p></div>
+        <div><span className="summary-icon failure-icon"><Icon name="alert" size={20} /></span><p>실패<strong>{result.failed} <small>건</small></strong></p></div>
+      </div>
+      {result.failures.length > 0 && (
+        <div className="failure-box">
+          <div className="failure-title"><div><Icon name="alert" size={17} /><strong>확인이 필요한 행</strong><span>{result.failures.length}건</span></div><p>실패한 행을 수정한 뒤 다시 업로드해주세요.</p></div>
+          <table className="failure-table">
+            <thead><tr><th>행 번호</th><th>입력 내용</th><th>실패 사유</th></tr></thead>
+            <tbody>
+              {result.failures.map((failure) => (
+                <tr key={failure.row}><td><strong>{failure.row}행</strong></td><td>{failure.content || '(빈 값)'}</td><td><span>{failure.reason}</span><small>{failure.hint}</small></td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** 판매 데이터 업로드 */
+export function SalesUploadPage() {
+  const history = useAsync(() => salesApi.history(), []);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const [uploading, setUploading] = useState<string | null>(null); // 올리는 중인 파일 이름
+  const [result, setResult] = useState<SalesUploadResult | null>(null);
+  const [uploadError, setUploadError] = useState('');
+
+  const processFile = async (file?: File) => {
+    if (!file) return;
+    setUploading(file.name);
+    setResult(null);
+    setUploadError('');
+    try {
+      const uploaded = await salesApi.upload(file);
+      setResult(uploaded);
+      history.reload();
+    } catch (reason) {
+      setUploadError(reason instanceof Error ? reason.message : '업로드하지 못했어요.');
+    } finally {
+      setUploading(null);
+      if (inputRef.current) inputRef.current.value = ''; // 같은 파일 다시 올릴 수 있게
+    }
+  };
+
+  return (
+    <div className="content sales-upload-page">
+      <PageHeading title="판매 데이터 업로드" description="판매 내역을 올리면 AI가 다음 발주량을 더 정확하게 예측해요." />
+
+      <section className="upload-card">
+        <div className="upload-card-heading">
+          <div><h2>CSV 파일 업로드</h2><p>하루 영업이 끝난 뒤 판매 데이터를 올려주세요.</p></div>
+          <button onClick={downloadTemplate}><Icon name="upload" size={17} /> CSV 양식 다운로드</button>
+        </div>
+        <div
+          className={`drop-zone ${dragging ? 'dragging' : ''} ${uploading ? 'uploading' : ''}`}
+          onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => { event.preventDefault(); setDragging(false); void processFile(event.dataTransfer.files[0]); }}
+          onClick={() => !uploading && inputRef.current?.click()}
+        >
+          <input ref={inputRef} type="file" accept=".csv,text/csv" onChange={(event) => void processFile(event.target.files?.[0])} />
+          <div className="drop-icon"><Icon name="upload" size={27} /></div>
+          {uploading
+            ? <><strong>파일을 확인하고 있어요...</strong><p>{uploading}</p><div className="upload-progress"><i /></div></>
+            : <><strong>CSV 파일을 여기에 끌어다 놓으세요</strong><p>또는 클릭해서 내 컴퓨터에서 파일을 선택하세요.</p><button type="button">파일 선택하기</button><small>CSV 형식 · 최대 10MB</small></>}
+        </div>
+        <div className="upload-guide">
+          <span><Icon name="check" size={15} /> 첫 행에는 항목명이 있어야 해요</span>
+          <span><Icon name="check" size={15} /> 날짜는 YYYY-MM-DD 형식으로 입력해주세요</span>
+          <span><Icon name="check" size={15} /> 품목명은 등록된 품목과 같아야 해요</span>
+        </div>
+        {uploadError && <p className="form-error"><Icon name="alert" size={16} />{uploadError}</p>}
+      </section>
+
+      {result && <UploadResult result={result} />}
+
+      <section className="upload-history-card">
+        <div className="history-heading"><div><h2>최근 업로드 이력</h2><p>최근 30일간 업로드한 판매 데이터예요.</p></div></div>
+        <AsyncView state={history} isEmpty={(list) => list.length === 0}
+          empty={<EmptyState icon="upload" title="아직 올린 판매 데이터가 없어요" description="CSV 양식을 받아서 첫 판매 데이터를 올려보세요." />}>
+          {(list) => (
+            <table className="history-table">
+              <thead><tr><th>업로드 일시</th><th>파일명</th><th className="right">전체 행</th><th className="right">성공</th><th className="right">실패</th><th>처리 상태</th></tr></thead>
+              <tbody>{list.map((entry) => (
+                <tr key={entry.id}>
+                  <td>{formatDateTime(entry.uploadedAt)}</td>
+                  <td><span className="history-file"><Icon name="items" size={16} />{entry.fileName}</span></td>
+                  <td className="right">{entry.total}건</td>
+                  <td className="right success-number">{entry.success}건</td>
+                  <td className={`right ${entry.failed ? 'failure-number' : ''}`}>{entry.failed}건</td>
+                  <td><StatusBadge tone={entry.failed ? 'warning' : 'success'}>{entry.failed ? '일부 실패' : '완료'}</StatusBadge></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </AsyncView>
+      </section>
+    </div>
+  );
+}

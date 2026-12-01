@@ -1,0 +1,122 @@
+/**
+ * API 공통 설정
+ * - VITE_USE_MOCK: true(기본값)면 mock, false면 실제 백엔드로 요청
+ * - VITE_API_BASE_URL: 백엔드 주소 (기본 http://localhost:8000)
+ * 화면 코드는 여기 말고 api/ 안의 함수(itemsApi.list 같은 거)만 부르면 됨
+ */
+
+export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
+
+/** API 에러. 화면에서 message 그대로 보여주면 됨 */
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/* ---------- 토큰 저장 ---------- */
+
+const TOKEN_KEY = 'orderfit.accessToken';
+
+// localStorage가 막힌 환경도 있어서 try/catch로 감쌈
+export const tokenStorage = {
+  get(): string | null {
+    try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
+  },
+  set(token: string) {
+    try { localStorage.setItem(TOKEN_KEY, token); } catch { /* 저장 못 해도 진행 */ }
+  },
+  clear() {
+    try { localStorage.removeItem(TOKEN_KEY); } catch { /* 무시 */ }
+  },
+};
+
+/* ---------- snake_case ↔ camelCase ---------- */
+
+const toCamel = (key: string) => key.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
+const toSnake = (key: string) => key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+
+function convertKeys(value: unknown, convert: (key: string) => string): unknown {
+  if (Array.isArray(value)) return value.map((entry) => convertKeys(entry, convert));
+  if (value && typeof value === 'object' && !(value instanceof FormData) && !(value instanceof Blob)) {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [convert(key), convertKeys(entry, convert)]));
+  }
+  return value;
+}
+
+/* ---------- 실제 요청 ---------- */
+
+type RequestOptions = {
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+  body?: unknown; // 객체면 JSON으로, FormData면 그대로 보냄
+};
+
+/**
+ * 백엔드로 요청 보냄. 토큰 있으면 Authorization 헤더 자동으로 붙임
+ * TODO: 401 나오면 refresh 토큰으로 재발급 받기 (백엔드 refresh API 나오면)
+ */
+export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  const token = tokenStorage.get();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  let body: BodyInit | undefined;
+  if (options.body instanceof FormData) {
+    body = options.body;
+  } else if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(convertKeys(options.body, toSnake));
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, { method: options.method ?? 'GET', headers, body });
+  } catch {
+    throw new ApiError(0, '서버에 연결할 수 없어요. 인터넷 연결이나 서버 상태를 확인해주세요.');
+  }
+
+  if (response.status === 204) return undefined as T;
+  const data: unknown = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    // FastAPI는 에러 메시지를 detail에 넣어줌
+    const detail = data && typeof data === 'object' && 'detail' in data ? (data as { detail: unknown }).detail : null;
+    const message = typeof detail === 'string' ? detail : `요청을 처리하지 못했어요. (${response.status})`;
+    if (response.status === 401) tokenStorage.clear();
+    throw new ApiError(response.status, message);
+  }
+  return convertKeys(data, toCamel) as T;
+}
+
+/* ---------- mock 전용 도우미 ---------- */
+
+/**
+ * 주소창에 ?mock=empty / ?mock=error / ?mock=slow 붙이면 상태 화면 확인 가능
+ *   empty: 목록이 다 비어있음  error: 요청이 다 실패함  slow: 3초 기다림
+ */
+export type MockScenario = 'normal' | 'empty' | 'error' | 'slow';
+
+export function mockScenario(): MockScenario {
+  const value = new URLSearchParams(window.location.search).get('mock');
+  return value === 'empty' || value === 'error' || value === 'slow' ? value : 'normal';
+}
+
+/**
+ * mock 응답. 진짜 서버처럼 잠깐 기다렸다가 돌려줌
+ * kind가 'session'이면 (로그인, 내 정보) error/empty 시나리오 무시함. 그래야 로그인하고 화면 확인 가능
+ */
+export async function mockResponse<T>(make: () => T, kind: 'data' | 'session' = 'data'): Promise<T> {
+  const scenario = mockScenario();
+  await new Promise((resolve) => setTimeout(resolve, scenario === 'slow' ? 3000 : 250));
+  if (scenario === 'error' && kind === 'data') throw new ApiError(500, '(mock) 서버에서 에러가 났어요.');
+  // 원본 mock 데이터 안 건드리게 복사해서 줌
+  return structuredClone(make());
+}
+
+/** empty 시나리오면 빈 배열 줌 */
+export function mockList<T>(list: T[]): T[] {
+  return mockScenario() === 'empty' ? [] : list;
+}
