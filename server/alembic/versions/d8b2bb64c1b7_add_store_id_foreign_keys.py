@@ -6,7 +6,7 @@ autogenerate 결과(create_foreign_key 8개, drop 없음)를 검토한 뒤
 
 RESTRICT: 데이터가 남아 있는 매장은 물리 삭제할 수 없다. (매장은 soft delete 예정)
 
-[적용 전 확인 쿼리] 공용 DB(Supabase)는 SQL Editor 에서 먼저 실행해 볼 것. 모두 0 이어야 한다.
+[적용 전 확인 쿼리] 공용 DB(테스트 서버 AWS RDS)는 psql 등으로 먼저 실행해 볼 것 (조회만). 모두 0 이어야 한다.
     select 'products' as t, count(*) from products x where not exists (select 1 from stores s where s.id = x.store_id)
     union all select 'inventory', count(*) from inventory x where not exists (select 1 from stores s where s.id = x.store_id)
     union all select 'inventory_logs', count(*) from inventory_logs x where not exists (select 1 from stores s where s.id = x.store_id)

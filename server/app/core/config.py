@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     @field_validator("DATABASE_URL")
     @classmethod
     def use_psycopg_driver(cls, v: str) -> str:
-        # Supabase 에서 복사한 postgresql:// 주소를 그대로 넣어도 psycopg3 드라이버를 쓰도록 변환
+        # RDS 등에서 복사한 postgresql:// 주소를 그대로 넣어도 psycopg3 드라이버를 쓰도록 변환
         if v.startswith("postgresql://"):
             return v.replace("postgresql://", "postgresql+psycopg://", 1)
         if v.startswith("postgres://"):
