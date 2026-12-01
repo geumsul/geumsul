@@ -1,0 +1,91 @@
+import { useState } from 'react';
+import { draftsApi } from '../api';
+import type { Store, User } from '../types';
+import { useAsync } from '../hooks/useAsync';
+import { Icon, type IconName } from '../components/Icon';
+import { HomePage } from '../pages/HomePage';
+import { DraftsPage } from '../pages/DraftsPage';
+import { OrdersPage } from '../pages/OrdersPage';
+import { InventoryPage } from '../pages/InventoryPage';
+import { ItemsPage } from '../pages/ItemsPage';
+import { SalesUploadPage } from '../pages/SalesUploadPage';
+import { StoreSettingsPage } from '../pages/StoreSettingsPage';
+
+export type PageKey = 'home' | 'drafts' | 'orders' | 'inventory' | 'items' | 'sales' | 'settings';
+
+/** 사이드바 메뉴. TODO: react-router 붙이면 path도 같이 두기 */
+const MENU: { key: PageKey; label: string; icon: IconName }[] = [
+  { key: 'home', label: '홈', icon: 'home' },
+  { key: 'drafts', label: '발주 초안', icon: 'draft' },
+  { key: 'orders', label: '발주 내역', icon: 'history' },
+  { key: 'inventory', label: '재고', icon: 'inventory' },
+  { key: 'items', label: '품목 관리', icon: 'items' },
+  { key: 'sales', label: '판매 업로드', icon: 'upload' },
+  { key: 'settings', label: '매장 설정', icon: 'settings' },
+];
+
+/** 로그인 후 전체 틀 (사이드바 + 상단바 + 가운데 화면) */
+export function DashboardLayout({ user, store, initialPage = 'home', onStoreChange, onRegisterStore, onLogout }: {
+  user: User | null;
+  initialPage?: PageKey; // 처음 열 화면 (매장 설정에서 매장 등록하고 돌아올 때 settings)
+  store: Store;
+  onStoreChange: (store: Store) => void;
+  onRegisterStore: () => void; // 매장 등록 화면으로 보냄
+  onLogout: () => void;
+}) {
+  const [page, setPage] = useState<PageKey>(initialPage);
+  // 대기 중인 초안 개수 (메뉴 배지). 화면 바뀌거나 초안 승인/반려하면 다시 확인함
+  const drafts = useAsync(() => draftsApi.list(), [page]);
+  const pendingCount = drafts.data?.filter((draft) => draft.status === 'pending').length ?? 0;
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-mark"><span /><span /><span /></div>
+          <span>OrderFit</span>
+        </div>
+        <nav aria-label="주요 메뉴">
+          {MENU.map((item) => (
+            <button key={item.key} className={`nav-item ${page === item.key ? 'active' : ''}`} onClick={() => setPage(item.key)}>
+              <Icon name={item.icon} />
+              <span>{item.label}</span>
+              {item.key === 'drafts' && pendingCount > 0 && <em>{pendingCount}</em>}
+            </button>
+          ))}
+        </nav>
+        {/* TODO: 고객센터 번호 예시임 */}
+        <div className="sidebar-help">
+          <div className="help-icon">?</div>
+          <strong>도움이 필요하신가요?</strong>
+          <p>평일 09:00–18:00</p>
+          <button>고객센터 02-1234-5678</button>
+        </div>
+      </aside>
+
+      <main className="main-area">
+        <header className="topbar">
+          {/* TODO: 매장 선택, 알림은 모양만 있음 */}
+          <div className="store-selector">
+            <span className="store-avatar">{store.name.slice(0, 1)}</span>
+            <div><small>현재 매장</small><strong>{store.name}</strong></div>
+          </div>
+          <div className="header-actions">
+            <button className="notification" aria-label="알림"><Icon name="bell" /></button>
+            <div className="divider" />
+            <div className="profile"><span>{user?.name.slice(0, 1) ?? '?'}</span><div><strong>{user ? `${user.name}님` : ''}</strong><small>사장님</small></div></div>
+            <button className="logout-button" onClick={onLogout}><Icon name="logout" size={17} /> 로그아웃</button>
+          </div>
+        </header>
+
+        {page === 'home' && <HomePage user={user} onNavigate={setPage} />}
+        {page === 'drafts' && <DraftsPage onChanged={drafts.reload} />}
+        {page === 'orders' && <OrdersPage />}
+        {page === 'inventory' && <InventoryPage />}
+        {page === 'items' && <ItemsPage />}
+        {page === 'sales' && <SalesUploadPage />}
+        {page === 'settings' && <StoreSettingsPage onStoreChange={onStoreChange} onRegisterStore={onRegisterStore} />}
+      </main>
+    </div>
+  );
+}
