@@ -1,5 +1,5 @@
 """메뉴·레시피 API — 로그인한 사장님 매장의 메뉴만 다룬다."""
-from typing import List
+from typing import List, Optional
 
 from fastapi import APIRouter, Query, status
 
@@ -15,9 +15,10 @@ def get_menus(
     store: CurrentStore,
     db: DbSession,
     include_inactive: bool = Query(default=False, description="true 면 삭제한 메뉴도 포함"),
+    category: Optional[str] = Query(default=None, description="분류로 거르기 (예: 커피)"),
 ):
     """메뉴 목록 (레시피 포함). 메뉴가 없으면 빈 목록 []."""
-    return MenuService.get_menus(db, store.id, include_inactive)
+    return MenuService.get_menus(db, store.id, include_inactive, category)
 
 
 @router.post("/", response_model=MenuResponse, status_code=status.HTTP_201_CREATED)

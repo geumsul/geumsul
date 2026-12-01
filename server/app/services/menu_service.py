@@ -43,10 +43,14 @@ class MenuService:
         return [MenuRecipe(product_id=i.product_id, quantity=i.quantity) for i in items]
 
     @staticmethod
-    def get_menus(db: Session, store_id: int, include_inactive: bool = False) -> list[Menu]:
+    def get_menus(
+        db: Session, store_id: int, include_inactive: bool = False, category: str | None = None
+    ) -> list[Menu]:
         query = MenuService._query(db, store_id)
         if not include_inactive:
             query = query.filter(Menu.is_active.is_(True))
+        if category:
+            query = query.filter(Menu.category == category.strip())
         return query.order_by(Menu.id).all()
 
     @staticmethod
@@ -63,7 +67,7 @@ class MenuService:
     @staticmethod
     def create_menu(db: Session, store_id: int, data: MenuCreate) -> Menu:
         MenuService._ensure_name_available(db, store_id, data.name)
-        menu = Menu(store_id=store_id, name=data.name, price=data.price, is_active=True)
+        menu = Menu(store_id=store_id, name=data.name, category=data.category, price=data.price, is_active=True)
         menu.recipe = MenuService._build_recipe(db, store_id, data.recipe)
         db.add(menu)
         db.commit()
