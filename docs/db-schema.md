@@ -1,6 +1,6 @@
 # DB 스키마
 
-> 기준: `server/app/models/*` + Alembic head `279cb109eafe` (2026-12-01 시점 코드)
+> 기준: `server/app/models/*` + Alembic head `b6e41d0c9a27` (2026-12-01 시점 코드)
 > 실제 DB는 Supabase PostgreSQL. 스키마 변경은 **Alembic으로만** 합니다.
 
 팀 DB 규칙과 다른 부분은 각 표에 **⚠️ 리팩터 예정**으로 표시하고, 맨 아래 [규칙과 다른 점](#규칙과-다른-점-리팩터-예정)에 모아 두었습니다.
@@ -19,6 +19,7 @@ products 1 ── N inventory, inventory_logs, sales,
 
 stores 1 ── N menus                      (FK, ON DELETE RESTRICT)
 menus 1 ── N menu_recipes N ── 1 products (메뉴 1개당 재료 사용량)
+menus 1 ── N sales                       (FK, ON DELETE RESTRICT — 메뉴 판매 기록, #29)
 
 stores 1 ── N forecasts N ── 1 menus     (FK, ON DELETE RESTRICT — 메뉴 판매량 예측)
 model_versions 1 ── N forecasts          (FK, ON DELETE RESTRICT, model_versions 는 매장과 무관한 전역 테이블)
@@ -148,12 +149,17 @@ orders 1 ── N order_items
 | ---------- | ------------- | ---- | ------ | --------------------------------------- |
 | id         | integer       | N    |        | PK                                      |
 | store_id   | integer       | N    |        | FK → `stores.id` **ON DELETE RESTRICT** |
-| product_id | integer       | N    |        | FK → `products.id`                      |
+| menu_id    | integer       | Y    |        | FK → `menus.id` **ON DELETE RESTRICT** (index). #29 이후 업로드는 항상 채움 |
+| product_id | integer       | Y    |        | FK → `products.id`. 카페 전환 전 품목 기준 옛 데이터용 (새 업로드는 NULL) |
 | sale_date  | date          | N    |        | 판매 일자 (index)                       |
-| quantity   | numeric(12,3) | N    |        | 판매 수량                               |
+| quantity   | numeric(12,3) | N    |        | 판매 수량 (잔 수)                       |
 | revenue    | integer       | N    |        | 매출액 (원)                             |
 
-`POST /sales/upload`(CSV)로 들어옵니다.
+`POST /sales/upload`(메뉴 판매 CSV: `판매일자,메뉴명,판매수량,판매금액`)로 들어옵니다.
+
+- 하루·메뉴 1개당 1행. 같은 (메뉴, 날짜)를 다시 올리면 덮어쓰고, 재료 재고는 차이만큼만 반영
+- 저장할 때 `menu_recipes`대로 재료 재고를 차감 (`inventory_logs`에 기록), 판매 삭제 시 되돌림
+- downgrade(`b6e41d0c9a27` → 이전) 시 메뉴 기준 판매 행(`product_id IS NULL`)은 삭제됨 (데이터 손실)
 
 ## order_drafts — AI 발주 초안
 
@@ -273,7 +279,8 @@ orders 1 ── N order_items
 | 7    | `369a2ff64e42` | `menus`, `menu_recipes` 추가 (#28)                                                                  |
 | 8    | `7de57870f855` | `model_versions`, `forecasts` 추가 (#36)                                                            |
 | 9    | `071d03741276` | `products`에 `unit` 제한(g/ml/ea), `category`, `unit_price`, `pack_size` 추가 (#30)                 |
-| 10   | `279cb109eafe` | `menus.category` 추가 (#57) — **현재 head**                                                         |
+| 10   | `279cb109eafe` | `menus.category` 추가 (#57)                                                                         |
+| 11   | `b6e41d0c9a27` | `sales.menu_id` 추가 (FK → menus), `sales.product_id` NULL 허용 (#29) — **현재 head**               |
 
 ## 규칙과 다른 점 (리팩터 예정)
 

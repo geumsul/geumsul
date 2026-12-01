@@ -10,7 +10,7 @@
 downgrade: 메뉴 기준 판매 행(product_id 가 NULL)은 품목 기준으로 되돌릴 수 없어서 삭제한다 (데이터 손실).
 
 Revision ID: b6e41d0c9a27
-Revises: 7de57870f855
+Revises: 279cb109eafe
 Create Date: 2026-12-01 18:30:00
 
 """
@@ -22,7 +22,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'b6e41d0c9a27'
-down_revision: Union[str, Sequence[str], None] = '7de57870f855'
+down_revision: Union[str, Sequence[str], None] = '279cb109eafe'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
