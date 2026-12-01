@@ -1,7 +1,7 @@
 """menus / menu_recipes 테이블 — 카페 메뉴와 메뉴 1개를 만드는 데 드는 재료(레시피).
 
 예) 아메리카노 1잔 = 원두 18g + 컵 1개
-    menus:        (id=1, name="아메리카노", price=4500)
+    menus:        (id=1, name="아메리카노", category="커피", price=4500)
     menu_recipes: (menu_id=1, product_id=원두, quantity=18)
                   (menu_id=1, product_id=컵,   quantity=1)
 
@@ -40,6 +40,7 @@ class Menu(Base):
         ForeignKey("stores.id", ondelete="RESTRICT"), index=True, nullable=False
     )
     name: Mapped[str] = mapped_column(String(100), nullable=False)           # 메뉴명 (POS 의 메뉴 이름과 같게)
+    category: Mapped[Optional[str]] = mapped_column(String(50))              # 분류 (예: 커피 / 논커피 / 디저트), 자유 입력
     price: Mapped[Optional[int]] = mapped_column(Integer)                    # 판매가 (원)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("true"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

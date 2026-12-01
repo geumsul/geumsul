@@ -1,6 +1,6 @@
 # DB 스키마
 
-> 기준: `server/app/models/*` + Alembic head `071d03741276` (2026-12-01 시점 코드)
+> 기준: `server/app/models/*` + Alembic head `279cb109eafe` (2026-12-01 시점 코드)
 > 실제 DB는 Supabase PostgreSQL. 스키마 변경은 **Alembic으로만** 합니다.
 
 팀 DB 규칙과 다른 부분은 각 표에 **⚠️ 리팩터 예정**으로 표시하고, 맨 아래 [규칙과 다른 점](#규칙과-다른-점-리팩터-예정)에 모아 두었습니다.
@@ -94,14 +94,15 @@ orders 1 ── N order_items
 
 ## menus — 메뉴 (카페)
 
-| 컬럼       | 타입         | NULL | 기본값       | 설명                                    |
-| ---------- | ------------ | ---- | ------------ | --------------------------------------- |
-| id         | integer      | N    |              | PK                                      |
-| store_id   | integer      | N    |              | FK → `stores.id` **ON DELETE RESTRICT** |
-| name       | varchar(100) | N    |              | 메뉴명 (POS 메뉴 이름과 같게)           |
-| price      | integer      | Y    |              | 판매가 (원)                             |
-| is_active  | boolean      | N    | true (DB)    | false = 삭제된 메뉴 (논리 삭제)         |
-| created_at | timestamptz  | N    | `now()` (DB) |                                         |
+| 컬럼       | 타입         | NULL | 기본값       | 설명                                         |
+| ---------- | ------------ | ---- | ------------ | -------------------------------------------- |
+| id         | integer      | N    |              | PK                                           |
+| store_id   | integer      | N    |              | FK → `stores.id` **ON DELETE RESTRICT**      |
+| name       | varchar(100) | N    |              | 메뉴명 (POS 메뉴 이름과 같게)                |
+| category   | varchar(50)  | Y    |              | 분류 (예: 커피 / 논커피 / 디저트), 자유 입력 |
+| price      | integer      | Y    |              | 판매가 (원)                                  |
+| is_active  | boolean      | N    | true (DB)    | false = 삭제된 메뉴 (논리 삭제)              |
+| created_at | timestamptz  | N    | `now()` (DB) |                                              |
 
 - 부분 유니크 인덱스 `uq_menus_store_id_name_active`: `(store_id, name) WHERE is_active` — 판매 중인 메뉴끼리만 이름 중복 금지
 
@@ -271,7 +272,8 @@ orders 1 ── N order_items
 | 6    | `d8b2bb64c1b7` | 매장 소유 테이블 8개 `store_id` FK 추가 (ON DELETE RESTRICT, 고아 행 있으면 실패)                   |
 | 7    | `369a2ff64e42` | `menus`, `menu_recipes` 추가 (#28)                                                                  |
 | 8    | `7de57870f855` | `model_versions`, `forecasts` 추가 (#36)                                                            |
-| 9    | `071d03741276` | `products`에 `unit` 제한(g/ml/ea), `category`, `unit_price`, `pack_size` 추가 (#30) — **현재 head** |
+| 9    | `071d03741276` | `products`에 `unit` 제한(g/ml/ea), `category`, `unit_price`, `pack_size` 추가 (#30)                 |
+| 10   | `279cb109eafe` | `menus.category` 추가 (#57) — **현재 head**                                                         |
 
 ## 규칙과 다른 점 (리팩터 예정)
 
