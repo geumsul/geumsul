@@ -1,13 +1,15 @@
 from datetime import timedelta
 
 from app.services.dashboard_service import today_kst
-from tests.utils import auth_headers, owner_with_store
+from tests.utils import auth_headers, default_supplier_id, owner_with_store
 
 URL = "/api/v1/dashboard/summary"
 
 
 def create_product(client, headers, name, safety_stock) -> int:
-    res = client.post("/api/v1/products/", json={"name": name, "safety_stock": safety_stock}, headers=headers)
+    # 거래처가 있어야 발주(승인)까지 할 수 있다 (#65)
+    body = {"name": name, "safety_stock": safety_stock, "supplier_id": default_supplier_id(client, headers)}
+    res = client.post("/api/v1/products/", json=body, headers=headers)
     assert res.status_code == 201, res.text
     return res.json()["id"]
 

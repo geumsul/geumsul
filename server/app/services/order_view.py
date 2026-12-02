@@ -1,6 +1,7 @@
 """발주 초안·발주 응답에 품목명·단위·거래처·단가·금액을 붙인다 (#54).
 
-DB 구조는 바꾸지 않고, 응답을 만들 때 products / suppliers 를 한 번에 조회해서 합친다.
+응답을 만들 때 products / suppliers 를 한 번에 조회해서 합친다.
+발주의 거래처만은 발주할 때 orders 에 저장한 값을 쓴다 (#80).
 
 금액 계산
 - products.unit_price 는 "묶음 1개 가격", pack_size 는 "묶음 1개에 든 기본 단위 수량" (#30)
@@ -87,7 +88,11 @@ def draft_item_view(item: OrderDraftItem, products: dict[int, dict]) -> dict:
         "suggested_quantity": item.suggested_quantity,
         "adjusted_quantity": item.adjusted_quantity,
         "quantity": quantity,
-        "predict_reason": item.predict_reason,
+        "forecast_qty": item.forecast_qty,
+        "current_stock": item.current_stock,
+        "incoming_qty": item.incoming_qty,
+        "safety_stock": item.safety_stock,
+        "explanation": item.explanation,
         **_product_fields(item.product_id, quantity, products),
     }
 
@@ -106,22 +111,31 @@ def draft_view(draft: OrderDraft, products: dict[int, dict]) -> dict:
 
 
 def order_view(order: Order, products: dict[int, dict]) -> dict:
-    items = [
-        {
+    # 발주의 거래처 = 발주할 때 저장한 값 (#80). 품목의 지금 거래처가 바뀌어도 그대로 보여준다.
+    # 저장된 거래처가 있으면 품목 행의 거래처도 같은 값으로 맞춘다 (한 발주 = 한 거래처).
+    # 저장값이 없는 발주(#65 이전, 거래처가 섞여 있던 발주)는 품목별로 품목의 지금 거래처를 보여준다.
+    has_snapshot = order.supplier_id is not None or order.supplier_name is not None
+    items = []
+    for i in sorted(order.items, key=lambda i: i.id):
+        row = {
             "id": i.id,
             "order_id": i.order_id,
             "product_id": i.product_id,
             "quantity": i.quantity,
             **_product_fields(i.product_id, i.quantity, products),
         }
-        for i in sorted(order.items, key=lambda i: i.id)
-    ]
+        if has_snapshot:
+            row["supplier_id"] = order.supplier_id
+            row["supplier_name"] = order.supplier_name
+        items.append(row)
     return {
         "id": order.id,
         "store_id": order.store_id,
         "draft_id": order.draft_id,
         "status": order.status,
         "created_at": order.created_at,
+        "supplier_id": order.supplier_id,
+        "supplier_name": order.supplier_name,
         "item_count": len(items),
         "total_amount": _total([i["amount"] for i in items]),
         "items": items,
