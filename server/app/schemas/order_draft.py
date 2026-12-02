@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.enums import ProductUnit
 from app.schemas.common import Quantity
+from app.schemas.order import OrderResponse
 
 DraftStatus = Literal["PENDING", "APPROVED", "REJECTED"]
 
@@ -84,6 +85,7 @@ class DummyDraftResult(BaseModel):
     draft_id: int
     item_id: int
 
+
 class SkippedMenu(BaseModel):
     menu_id: int
     menu_name: str
@@ -96,6 +98,9 @@ class DraftGenerateResult(BaseModel):
     draft: Optional[OrderDraftResponse] = None  # 부족한 재료가 없고 오늘 초안도 없으면 null
     skipped_menus: List[SkippedMenu] = []       # 예측이 없어 계산에서 빠진 메뉴
 
+
 class DraftApproveResponse(OrderDraftResponse):
-    """승인 결과 = 초안 + 자동 생성된 발주 id"""
-    order_id: int
+    """승인 결과 = 초안 + 거래처별로 나눠 생성된 발주들 (#65)."""
+    order_id: int                         # 첫 번째 발주 id (예전 응답과 호환용, 새 코드는 order_ids 사용)
+    order_ids: List[int] = []             # 생성된 발주 id 전부 (거래처 id 순, 거래처 미지정은 마지막)
+    orders: List[OrderResponse] = []      # 생성된 발주 상세

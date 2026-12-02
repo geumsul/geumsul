@@ -16,7 +16,7 @@ from app.schemas.order_draft import (
 )
 from app.services.draft_generation_service import DraftGenerationService
 from app.services.order_draft_service import OrderDraftService
-from app.services.order_view import draft_views, single_draft_item_view
+from app.services.order_view import draft_views, order_views, single_draft_item_view
 
 router = APIRouter()
 
@@ -72,12 +72,20 @@ def adjust_draft_item(
 
 @router.post("/{draft_id}/approve", response_model=DraftApproveResponse)
 def approve_draft(draft_id: int, store: CurrentStore, db: DbSession):
-    """초안 승인 → 실제 발주(Order)가 자동 생성되고 order_id 를 돌려준다.
+    """초안 승인 → 품목의 거래처별로 발주(Order)를 나눠 자동 생성한다 (#65).
 
-    수량은 사장님 수정값(없으면 AI 추천값)을 쓰고, 0개 품목은 발주에서 빠진다.
+    - 수량은 사장님 수정값(없으면 추천값), 0개 품목은 발주에서 빠짐
+    - 거래처가 없는 품목은 "거래처 미지정" 발주 1건으로 묶음
+    - 응답: order_ids(전부), orders(상세), order_id(첫 번째, 예전 응답 호환용)
+    - 이미 승인된 초안 409, 반려된 초안 400
     """
-    draft, order = OrderDraftService.approve_draft(db, store.id, draft_id)
-    return {**draft_views(db, store.id, [draft])[0], "order_id": order.id}
+    draft, orders = OrderDraftService.approve_draft(db, store.id, draft_id)
+    return {
+        **draft_views(db, store.id, [draft])[0],
+        "order_id": orders[0].id,
+        "order_ids": [o.id for o in orders],
+        "orders": order_views(db, store.id, orders),
+    }
 
 
 @router.post("/{draft_id}/reject", response_model=OrderDraftResponse)

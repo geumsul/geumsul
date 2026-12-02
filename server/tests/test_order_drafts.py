@@ -34,6 +34,7 @@ def test_list_and_detail_include_reason(client):
     assert item["explanation"]["factors"]           # predict_reason → explanation (#65)
     assert item["explanation"]["cold_start"] is False
 
+
 def test_list_status_filter(client):
     headers = owner_with_store(client)
     d1, _ = setup_draft(client, headers)
@@ -110,8 +111,8 @@ def test_approve(client):
 
     res = client.post(f"/api/v1/order-drafts/{draft_id}/approve", headers=headers)
     assert res.status_code == 200 and res.json()["status"] == "APPROVED"
-    # 두 번 승인 / 승인 후 반려 불가
-    assert client.post(f"/api/v1/order-drafts/{draft_id}/approve", headers=headers).status_code == 400
+    # 두 번 승인 409 (#65) / 승인 후 반려 불가
+    assert client.post(f"/api/v1/order-drafts/{draft_id}/approve", headers=headers).status_code == 409
     assert client.post(f"/api/v1/order-drafts/{draft_id}/reject", headers=headers).status_code == 400
 
 

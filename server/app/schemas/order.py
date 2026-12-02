@@ -35,6 +35,8 @@ class OrderResponse(BaseModel):
     draft_id: Optional[int] = None   # 이 발주를 만든 초안
     status: str                      # ORDERED(발주완료) / DELIVERED(입고완료)
     created_at: datetime
+    supplier_id: Optional[int] = None      # 이 발주의 거래처 (#65, 승인 시 거래처별로 나눔. 미지정이면 null)
+    supplier_name: Optional[str] = None
     item_count: int = 0                    # 품목 수 (#54)
     total_amount: Optional[int] = None     # 합계 금액 (#54)
     items: List[OrderItemResponse] = []
