@@ -26,8 +26,9 @@ logging.getLogger("cmdstanpy").disabled = True
 COLD_START_DAYS = 28
 
 # 요일 가중치 (월~일, 평균 1.0)
-# TODO(#33): 임시값. 서울시 상권분석서비스 추정매출(커피·음료) 데이터로 계산한 값으로 교체 예정
-WEEKDAY_WEIGHTS = [0.96, 0.98, 0.99, 1.00, 1.05, 1.06, 0.96]
+# 출처: 서울시 상권분석서비스(추정매출-서울시) 커피-음료 매출 건수, 최근 4개 분기(2025년 3분기~2026년 2분기) 평균
+# 계산: src/features/weekday_weights.py
+WEEKDAY_WEIGHTS = [1.01, 1.06, 1.07, 1.08, 1.11, 0.91, 0.76]
 
 OUTPUT_COLUMNS = ["store_id", "menu_id", "ds", "predicted_qty", "lower_qty", "upper_qty", "is_cold_start"]
 
