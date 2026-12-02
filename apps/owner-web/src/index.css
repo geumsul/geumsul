@@ -421,3 +421,37 @@ td { height: 66px; padding: 0 20px; border-top: 1px solid #edf0f3; color: #4e5a6
 
 /* CSV 전체 실패 안내 (#53) */
 .upload-rejected-note { display: flex; align-items: center; gap: 8px; margin: 0 0 16px; padding: 12px 14px; border: 1px solid #f6d8a8; border-radius: 8px; background: #fff8ec; color: #8a5300; font-size: 13px; font-weight: 600; }
+
+/* 거래처 (거래처 화면, 거래처 모달, 품목 폼 거래처 선택, 미지정 표시) */
+.modal-input { height: 44px; padding: 0 12px; border: 1px solid #d7dde5; border-radius: 7px; outline: none; color: #354257; font-size: 13px; }
+.modal-input:focus { border-color: #2a74da; box-shadow: 0 0 0 3px #2a74da12; }
+.supplier-modal-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.supplier-delete-body { display: flex; flex-direction: column; gap: 14px; padding: 20px 22px 22px; }
+.supplier-delete-body .stock-preview { align-items: flex-start; line-height: 1.6; }
+.supplier-delete-body .stock-preview small { color: #a07074; }
+.supplier-delete-note { color: #7d8898; font-size: 12px; line-height: 1.6; }
+.unassigned-chip { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; padding: 4px 9px; border: 1px solid #f3d29a; border-radius: 12px; color: #b4690e; background: #fff6e6; font-size: 12px; font-style: normal; font-weight: 700; }
+button.unassigned-chip:hover, button.unassigned-chip.active { border-color: #e29b31; background: #ffefcf; }
+.supplier-select-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.supplier-add-button { height: 45px; display: flex; align-items: center; gap: 4px; padding: 0 12px; border: 1px dashed #93b4e0; border-radius: 7px; color: #2c6fcf; background: #f6faff; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.supplier-add-button:hover { border-style: solid; background: #edf5ff; }
+.supplier-empty-hint { display: flex; align-items: flex-start; gap: 6px; padding: 10px 12px; border-radius: 7px; color: #a2600d; background: #fff6e6; font-size: 12px; font-weight: 600; line-height: 1.5; }
+.supplier-empty-hint svg { flex: none; margin-top: 1px; }
+.panel-field > small.supplier-unassigned-hint { color: #b4690e; }
+.text-link { color: #2c6fcf; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.unassigned-badge { display: inline-flex; }
+.unassigned-badge:hover .status-badge { box-shadow: 0 0 0 1px #e29b31; }
+.items-table tr.unassigned-row td:first-child, .draft-detail-table tr.unassigned-row td:first-child { box-shadow: inset 3px 0 #e29b31; }
+.draft-unassigned-notice { display: flex; align-items: flex-start; gap: 11px; margin-bottom: 16px; padding: 14px 17px; border: 1px solid #f3d29a; border-radius: 9px; color: #c27316; background: #fff8ec; }
+.draft-unassigned-notice svg { flex: none; margin-top: 1px; }
+.draft-unassigned-notice strong { color: #8a5300; font-size: 13px; }
+.draft-unassigned-notice p { margin-top: 3px; color: #8f6a3a; font-size: 12px; line-height: 1.5; }
+.draft-supplier-select { width: 100%; max-width: 150px; height: 34px; padding: 0 8px; border: 1px solid #e29b31; border-radius: 6px; color: #8a5300; background: #fffaf0; font-size: 12px; font-weight: 700; }
+.draft-supplier-saving { color: #8b95a3; font-size: 12px; }
+
+/* 발주 초안: 추천이 바뀌어 수정값 초기화됨 안내 */
+.draft-reset-notice { display: flex; align-items: flex-start; gap: 11px; margin-bottom: 16px; padding: 13px 17px; border: 1px solid #cfe0f7; border-radius: 9px; color: #2d6fc6; background: #f3f8ff; }
+.draft-reset-notice svg { flex: none; margin-top: 1px; }
+.draft-reset-notice strong { color: #2f4a6e; font-size: 13px; }
+.draft-reset-notice p { margin-top: 3px; color: #6b82a2; font-size: 12px; }
+.reset-label { display: block; max-width: 210px; word-break: keep-all; margin: 3px 0 0 auto; color: #2d6fc6; font-size: 12px; font-weight: 600; line-height: 1.4; white-space: normal; text-align: right; }
