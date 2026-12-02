@@ -5,7 +5,7 @@ from decimal import Decimal
 from app.models.forecast import Forecast, ModelVersion
 from app.services.dashboard_service import today_kst
 from tests.conftest import TestingSession
-from tests.utils import owner_with_store
+from tests.utils import default_supplier_id, owner_with_store
 
 GENERATE_URL = "/api/v1/order-drafts/generate"
 
@@ -112,7 +112,7 @@ def test_generate_calculates_suggested_quantity(client):
 def test_incoming_orders_reduce_shortage(client):
     headers = owner_with_store(client)
     store_id = store_id_of(client, headers)
-    bean, americano = setup_bean(client, headers, stock=500)
+    bean, americano = setup_bean(client, headers, stock=500, supplier_id=default_supplier_id(client, headers))
     # 입고 예정: 더미 초안(첫 품목 10) 승인 → ORDERED 10g
     dummy = client.post("/api/v1/order-drafts/dummy", headers=headers).json()["draft_id"]
     client.post(f"/api/v1/order-drafts/{dummy}/approve", headers=headers)

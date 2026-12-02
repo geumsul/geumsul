@@ -1,9 +1,10 @@
-from tests.utils import auth_headers, owner_with_store
+from tests.utils import auth_headers, default_supplier_id, owner_with_store
 
 
 def setup_draft(client, headers) -> tuple[int, int]:
     """품목 1개 등록 후 더미 초안 생성 → (draft_id, item_id)"""
-    client.post("/api/v1/products/", json={"name": "양파"}, headers=headers)
+    supplier_id = default_supplier_id(client, headers)  # 거래처 없는 품목은 승인 불가 (#65)
+    client.post("/api/v1/products/", json={"name": "양파", "supplier_id": supplier_id}, headers=headers)
     res = client.post("/api/v1/order-drafts/dummy", headers=headers)
     assert res.status_code == 200, res.text
     return res.json()["draft_id"], res.json()["item_id"]

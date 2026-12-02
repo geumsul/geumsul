@@ -75,7 +75,7 @@ def approve_draft(draft_id: int, store: CurrentStore, db: DbSession):
     """초안 승인 → 품목의 거래처별로 발주(Order)를 나눠 자동 생성한다 (#65).
 
     - 수량은 사장님 수정값(없으면 추천값), 0개 품목은 발주에서 빠짐
-    - 거래처가 없는 품목은 "거래처 미지정" 발주 1건으로 묶음
+    - 발주할 품목 중 거래처가 지정되지 않은 게 있으면 400 (detail 에 품목명 목록), 초안은 PENDING 유지
     - 응답: order_ids(전부), orders(상세), order_id(첫 번째, 예전 응답 호환용)
     - 이미 승인된 초안 409, 반려된 초안 400
     """

@@ -43,7 +43,7 @@ def approve(client, headers, draft_id):
 
 
 def setup(client):
-    """거래처 2곳(커피상사, 서울우유) + 거래처 없는 품목 1개."""
+    """거래처 2곳(커피상사, 서울우유) + 거래처 없는 품목 1개(컵)."""
     headers = owner_with_store(client)
     coffee = create_supplier(client, headers, "커피상사")
     milk_co = create_supplier(client, headers, "서울우유")
@@ -60,28 +60,68 @@ def setup(client):
 
 def test_approve_splits_orders_by_supplier(client):
     headers, store_id, suppliers, p = setup(client)
-    draft_id = make_draft(store_id, {p["bean"]: 1000, p["milk"]: 2000, p["cup"]: 50, p["syrup"]: 750})
+    draft_id = make_draft(store_id, {p["bean"]: 1000, p["milk"]: 2000, p["syrup"]: 750})
 
     res = approve(client, headers, draft_id)
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["status"] == "APPROVED"
-    assert len(body["order_ids"]) == 3
+    assert len(body["order_ids"]) == 2
     assert body["order_id"] == body["order_ids"][0]
 
-    # 거래처 id 순 (커피상사 → 서울우유), 거래처 미지정은 마지막
+    # 거래처 id 순 (커피상사 → 서울우유)
     orders = body["orders"]
-    assert [o["supplier_id"] for o in orders] == [suppliers["coffee"], suppliers["milk"], None]
-    assert [o["supplier_name"] for o in orders] == ["커피상사", "서울우유", None]
+    assert [o["supplier_id"] for o in orders] == [suppliers["coffee"], suppliers["milk"]]
+    assert [o["supplier_name"] for o in orders] == ["커피상사", "서울우유"]
     assert [sorted(i["product_id"] for i in o["items"]) for o in orders] == [
         sorted([p["bean"], p["syrup"]]),
         [p["milk"]],
-        [p["cup"]],
     ]
     assert all(o["draft_id"] == draft_id and o["status"] == "ORDERED" for o in orders)
 
     listed = client.get("/api/v1/orders/", headers=headers).json()
     assert sorted(o["id"] for o in listed) == sorted(body["order_ids"])
+
+
+# ---------- 거래처 미지정 품목 (PR #76 리뷰 1번) ----------
+
+def test_unassigned_supplier_blocks_approve(client):
+    """거래처가 없는 품목이 있으면 400 + 품목명 목록, 발주는 하나도 안 생기고 초안은 PENDING."""
+    headers, store_id, suppliers, p = setup(client)
+    ice = create_product(client, headers, "얼음", None)
+    draft_id = make_draft(store_id, {p["bean"]: 1000, p["cup"]: 50, ice: 3000})
+
+    res = approve(client, headers, draft_id)
+    assert res.status_code == 400
+    assert res.json()["detail"] == "거래처가 지정되지 않은 품목이 있어 발주할 수 없습니다: 컵, 얼음"
+
+    assert client.get(f"/api/v1/order-drafts/{draft_id}", headers=headers).json()["status"] == "PENDING"
+    assert client.get("/api/v1/orders/", headers=headers).json() == []
+
+
+def test_unassigned_item_with_zero_quantity_is_ok(client):
+    """거래처 없는 품목이라도 0개로 고쳐서 발주에서 빠지면 승인된다."""
+    headers, store_id, suppliers, p = setup(client)
+    draft_id = make_draft(store_id, {p["bean"]: 1000, p["cup"]: 50})
+    cup_item = next(
+        i for i in client.get(f"/api/v1/order-drafts/{draft_id}", headers=headers).json()["items"]
+        if i["product_id"] == p["cup"]
+    )
+    client.patch(f"/api/v1/order-drafts/{draft_id}/items/{cup_item['id']}", json={"adjusted_quantity": 0}, headers=headers)
+
+    body = approve(client, headers, draft_id).json()
+    assert [o["supplier_id"] for o in body["orders"]] == [suppliers["coffee"]]
+
+
+def test_approve_after_assigning_supplier(client):
+    """400 을 받은 뒤 품목에 거래처를 지정하면 같은 초안을 승인할 수 있다."""
+    headers, store_id, suppliers, p = setup(client)
+    draft_id = make_draft(store_id, {p["cup"]: 50})
+    assert approve(client, headers, draft_id).status_code == 400
+
+    client.put(f"/api/v1/products/{p['cup']}", json={"supplier_id": suppliers["milk"]}, headers=headers)
+    body = approve(client, headers, draft_id).json()
+    assert [o["supplier_name"] for o in body["orders"]] == ["서울우유"]
 
 
 def test_single_supplier_makes_one_order(client):

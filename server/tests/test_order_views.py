@@ -1,5 +1,5 @@
 """발주 초안·발주 응답 보강 (#54): 품목명·단위·거래처·단가·금액, 품목 수·합계 금액."""
-from tests.utils import owner_with_store
+from tests.utils import default_supplier_id, owner_with_store
 
 
 def create_supplier(client, headers, name="커피상사") -> int:
@@ -92,7 +92,7 @@ def test_patch_item_response_has_product_fields(client):
 
 def test_approve_and_reject_responses_have_totals(client):
     headers = owner_with_store(client)
-    create_product(client, headers, unit_price=25000, pack_size=1000)
+    create_product(client, headers, unit_price=25000, pack_size=1000, supplier_id=default_supplier_id(client, headers))
     d1, _ = dummy_draft(client, headers)
     d2, _ = dummy_draft(client, headers)
 

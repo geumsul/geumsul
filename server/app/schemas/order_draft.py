@@ -102,5 +102,5 @@ class DraftGenerateResult(BaseModel):
 class DraftApproveResponse(OrderDraftResponse):
     """승인 결과 = 초안 + 거래처별로 나눠 생성된 발주들 (#65)."""
     order_id: int                         # 첫 번째 발주 id (예전 응답과 호환용, 새 코드는 order_ids 사용)
-    order_ids: List[int] = []             # 생성된 발주 id 전부 (거래처 id 순, 거래처 미지정은 마지막)
+    order_ids: List[int] = []             # 생성된 발주 id 전부 (거래처 id 순)
     orders: List[OrderResponse] = []      # 생성된 발주 상세

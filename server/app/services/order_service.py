@@ -17,8 +17,9 @@ class OrderService:
         commit 은 호출한 쪽(초안 승인)에서 한다.
         - 사장님 수정 수량이 있으면 그 값, 없으면 추천 수량
         - 0개로 수정한 품목은 발주에서 뺀다
-        - 거래처가 없는 품목은 "거래처 미지정" 발주 1건으로 묶는다
-        - 발주 순서: 거래처 id 오름차순, 거래처 미지정은 마지막
+        - 발주할 품목 중 거래처가 지정되지 않은 게 있으면 400 (품목명 목록, PR #76 리뷰 PM 결정)
+          → 승인·발주가 하나도 생기지 않고 초안은 PENDING 그대로
+        - 발주 순서: 거래처 id 오름차순
         """
         if db.query(Order.id).filter(Order.draft_id == draft.id).first():
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="이미 발주가 생성된 초안입니다.")
@@ -35,19 +36,30 @@ class OrderService:
                 detail="발주할 품목이 없습니다. (모든 수량이 0) 반려(reject)를 이용하세요.",
             )
 
-        # 품목 → 거래처 (삭제된 품목이어도 거래처 정보는 그대로 쓴다)
-        supplier_of = {
-            pid: sid
-            for pid, sid in db.query(Product.id, Product.supplier_id)
+        # 품목 → (거래처, 이름). 삭제된 품목이어도 거래처 정보는 그대로 쓴다
+        product_info = {
+            pid: (sid, name)
+            for pid, sid, name in db.query(Product.id, Product.supplier_id, Product.name)
             .filter(Product.store_id == store_id, Product.id.in_([pid for pid, _ in lines]))
             .all()
         }
-        groups: dict[int | None, list] = defaultdict(list)
+        unassigned = [
+            product_info.get(pid, (None, f"품목 #{pid}"))[1]
+            for pid, _ in lines
+            if product_info.get(pid, (None, None))[0] is None
+        ]
+        if unassigned:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"거래처가 지정되지 않은 품목이 있어 발주할 수 없습니다: {', '.join(unassigned)}",
+            )
+
+        groups: dict[int, list] = defaultdict(list)
         for product_id, qty in lines:
-            groups[supplier_of.get(product_id)].append((product_id, qty))
+            groups[product_info[product_id][0]].append((product_id, qty))
 
         orders = []
-        for supplier_id in sorted(groups, key=lambda s: (s is None, s or 0)):
+        for supplier_id in sorted(groups):
             order = Order(store_id=store_id, draft_id=draft.id, status="ORDERED")
             db.add(order)
             db.flush()  # order.id 발급
