@@ -35,3 +35,6 @@ ai-module/data/processed/*
 .pytest_cache/
 .coverage
 htmlcov/
+
+# AI 시뮬레이션 데이터 (#33)
+ai-module/data/simulated/
