@@ -1,56 +1,132 @@
+"""카페 메뉴별 판매량 예측 (#33).
+
+- 예측 대상: 메뉴 판매량 (menu_id 기준). 재료 수요는 서버가 레시피(menu_recipes)로 환산한다.
+- 판매 이력이 COLD_START_DAYS 미만이면 규칙 기반(평균 x 요일 가중치)으로 예측하고
+  is_cold_start=True 로 표시한다. 이때 lower_qty / upper_qty 는 None.
+- 출력 형식은 #58 forecasts bulk API 의 items 와 맞춘다:
+  store_id, menu_id, ds, predicted_qty, lower_qty, upper_qty, is_cold_start
+
+실행 (ai-module 폴더에서):
+    python src/models/prophet_predictor.py
+    python src/models/prophet_predictor.py --csv data/simulated/sales.csv --store-id 1 --days 7
+"""
+import argparse
+import logging
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
+from typing import Optional
+
 import pandas as pd
 from prophet import Prophet
 
+# Prophet 학습 로그가 메뉴마다 출력되지 않도록 줄임
+logging.getLogger("cmdstanpy").disabled = True
+
+# 콜드스타트 기준: 판매 이력 28일(4주) 미만이면 규칙 기반 예측
+COLD_START_DAYS = 28
+
+# 요일 가중치 (월~일, 평균 1.0)
+# TODO(#33): 임시값. 서울시 상권분석서비스 추정매출(커피·음료) 데이터로 계산한 값으로 교체 예정
+WEEKDAY_WEIGHTS = [0.96, 0.98, 0.99, 1.00, 1.05, 1.06, 0.96]
+
+OUTPUT_COLUMNS = ["store_id", "menu_id", "ds", "predicted_qty", "lower_qty", "upper_qty", "is_cold_start"]
+
 
 def to_numeric_qty(val: float) -> Decimal:
-    # 팀 DB 규칙: 수량은 numeric(12, 3) 기준에 맞춰 소수점 3자리 Decimal로 변환
-    return Decimal(str(max(0.0, val))).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+    # 팀 DB 규칙: 수량은 numeric(12, 3) 기준에 맞춰 소수점 3자리 Decimal로 변환 (음수는 0)
+    return Decimal(str(max(0.0, float(val)))).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+
+
+def load_sales(csv_path: str) -> pd.DataFrame:
+    """판매 CSV 로드 (store_id, menu_id, sale_date, quantity). BOM 대응을 위해 utf-8-sig 사용."""
+    df = pd.read_csv(csv_path, encoding="utf-8-sig")
+    df["store_id"] = df["store_id"].astype(int)
+    df["menu_id"] = df["menu_id"].astype(int)
+    df["sale_date"] = pd.to_datetime(df["sale_date"])
+    return df
+
+
+def make_daily_series(df: pd.DataFrame, store_id: int, menu_id: int) -> pd.DataFrame:
+    """한 메뉴의 일별 판매량. 판매 기록이 없는 날은 0으로 채운다."""
+    target = df[(df["store_id"] == store_id) & (df["menu_id"] == menu_id)]
+    daily = target.groupby("sale_date")["quantity"].sum()
+
+    # 첫 판매일 ~ 매장 데이터의 마지막 날까지 빠진 날짜를 0으로 채움
+    store_last_date = df.loc[df["store_id"] == store_id, "sale_date"].max()
+    full_range = pd.date_range(daily.index.min(), store_last_date, freq="D")
+    daily = daily.reindex(full_range, fill_value=0)
+
+    return daily.rename_axis("ds").reset_index(name="y")
+
+
+def forecast_rule_based(series: pd.DataFrame, days: int) -> pd.DataFrame:
+    """콜드스타트용 규칙 기반 예측: 요일 효과를 뺀 평균 x 예측일 요일 가중치."""
+    weights = pd.Series(WEEKDAY_WEIGHTS)
+    history_weights = weights[series["ds"].dt.day_of_week].to_numpy()
+    base = (series["y"] / history_weights).mean()
+
+    last_date = series["ds"].max()
+    future_dates = pd.date_range(last_date + pd.Timedelta(days=1), periods=days, freq="D")
+    yhat = base * weights[future_dates.day_of_week].to_numpy()
+
+    return pd.DataFrame({"ds": future_dates, "yhat": yhat, "yhat_lower": None, "yhat_upper": None})
+
+
+def forecast_prophet(series: pd.DataFrame, days: int) -> pd.DataFrame:
+    """판매 이력이 충분할 때 Prophet 예측."""
+    model = Prophet(weekly_seasonality=True, daily_seasonality=False)
+    model.fit(series)
+    future = model.make_future_dataframe(periods=days)
+    forecast = model.predict(future)
+    return forecast[["ds", "yhat", "yhat_lower", "yhat_upper"]].tail(days)
+
+
+def forecast_menu(series: pd.DataFrame, days: int) -> tuple[pd.DataFrame, bool]:
+    """판매 이력 길이에 따라 규칙 기반 / Prophet 중 선택. (예측 결과, 콜드스타트 여부) 반환."""
+    # TODO: 2단계(4~8주) 규칙 예측과 Prophet 가중 평균은 이후 작업
+    if len(series) < COLD_START_DAYS:
+        return forecast_rule_based(series, days), True
+    return forecast_prophet(series, days), False
 
 
 def run_forecast(
     csv_path: str,
     store_id: int,
-    product_id: int,
+    menu_id: Optional[int] = None,
     days: int = 7,
-    output_path: str | None = None,
+    output_path: Optional[str] = None,
 ) -> pd.DataFrame:
-    # 1. 판매 CSV 로드 (BOM 자동 제거를 위해 utf-8-sig 사용)
-    df = pd.read_csv(csv_path, encoding="utf-8-sig")
-    df["store_id"] = df["store_id"].astype(int)
-    df["product_id"] = df["product_id"].astype(int)
+    """매장의 메뉴별 향후 days일 판매량 예측. menu_id 를 주면 그 메뉴만 예측한다."""
+    df = load_sales(csv_path)
+    store_id = int(store_id)
 
-    # 2. 특정 매장 및 상품 필터링
-    target_df = df[(df["store_id"] == int(store_id)) & (df["product_id"] == int(product_id))].copy()
-    if target_df.empty:
-        raise ValueError(f"데이터가 없습니다: store_id={store_id}, product_id={product_id}")
+    store_df = df[df["store_id"] == store_id]
+    if store_df.empty:
+        raise ValueError(f"데이터가 없습니다: store_id={store_id}")
 
-    # 3. Prophet 입력 규격(ds, y)으로 변환
-    prophet_df = target_df[["sale_date", "quantity"]].rename(
-        columns={"sale_date": "ds", "quantity": "y"}
-    )
+    menu_ids = [int(menu_id)] if menu_id is not None else sorted(store_df["menu_id"].unique())
 
-    # 4. 모델 생성 및 학습
-    model = Prophet(weekly_seasonality=True, daily_seasonality=False)
-    model.fit(prophet_df)
+    results = []
+    for mid in menu_ids:
+        series = make_daily_series(df, store_id, mid)
+        if series.empty:
+            raise ValueError(f"데이터가 없습니다: store_id={store_id}, menu_id={mid}")
 
-    # 5. 향후 days일 수요 예측
-    future = model.make_future_dataframe(periods=days)
-    forecast = model.predict(future)
+        forecast, is_cold_start = forecast_menu(series, days)
+        result = pd.DataFrame({
+            "store_id": store_id,
+            "menu_id": int(mid),
+            "ds": pd.to_datetime(forecast["ds"]).dt.strftime("%Y-%m-%d").to_numpy(),
+            "predicted_qty": forecast["yhat"].apply(to_numeric_qty).to_numpy(),
+            "lower_qty": [None if pd.isna(v) else to_numeric_qty(v) for v in forecast["yhat_lower"]],
+            "upper_qty": [None if pd.isna(v) else to_numeric_qty(v) for v in forecast["yhat_upper"]],
+            "is_cold_start": is_cold_start,
+        })
+        results.append(result)
 
-    # 6. 예측 결과 정제 (product_id 컬럼 추가 및 numeric(12, 3) 포맷 적용)
-    result = forecast[["ds", "yhat", "yhat_lower", "yhat_upper"]].tail(days).copy()
-    result["store_id"] = int(store_id)
-    result["product_id"] = int(product_id)
-    result["ds"] = pd.to_datetime(result["ds"]).dt.strftime("%Y-%m-%d")
-    result["predicted_qty"] = result["yhat"].apply(to_numeric_qty)
-    result["lower_qty"] = result["yhat_lower"].apply(to_numeric_qty)
-    result["upper_qty"] = result["yhat_upper"].apply(to_numeric_qty)
+    final_df = pd.concat(results, ignore_index=True)[OUTPUT_COLUMNS]
 
-    final_df = result[["store_id", "product_id", "ds", "predicted_qty", "lower_qty", "upper_qty"]]
-
-    # 7. 출력 CSV 저장 시 BOM 제거 (순수 utf-8 사용)
+    # 출력 CSV 저장 시 BOM 제거 (순수 utf-8 사용)
     if output_path:
         out_file = Path(output_path)
         out_file.parent.mkdir(parents=True, exist_ok=True)
@@ -59,13 +135,19 @@ def run_forecast(
     return final_df
 
 
-if __name__ == "__main__":
-    predictions = run_forecast(
-        csv_path="data/raw/sample_sales.csv",
-        store_id=1,
-        product_id=101,
-        days=7,
-        output_path="data/processed/sample_forecast.csv",
-    )
-    print("=== [OrderFit AI] 향후 7일 예상 판매량 ===")
+def main() -> None:
+    parser = argparse.ArgumentParser(description="카페 메뉴별 판매량 예측")
+    parser.add_argument("--csv", type=str, default="data/simulated/sales.csv", help="판매 CSV 경로")
+    parser.add_argument("--store-id", type=int, default=1, help="매장 ID")
+    parser.add_argument("--menu-id", type=int, default=None, help="특정 메뉴만 예측 (생략하면 전체 메뉴)")
+    parser.add_argument("--days", type=int, default=7, help="예측 일수")
+    parser.add_argument("--output", type=str, default="data/simulated/forecast.csv", help="결과 CSV 저장 경로")
+    args = parser.parse_args()
+
+    predictions = run_forecast(args.csv, args.store_id, args.menu_id, args.days, args.output)
+    print(f"=== [OrderFit AI] 매장 {args.store_id} 향후 {args.days}일 메뉴별 예상 판매량 ===")
     print(predictions.to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()
