@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.models.order import Order, OrderItem
 from app.models.order_draft import OrderDraft
 from app.models.product import Product
+from app.models.supplier import Supplier
 from app.services.inventory_service import InventoryService
 
 
@@ -20,6 +21,7 @@ class OrderService:
         - 발주할 품목 중 거래처가 지정되지 않은 게 있으면 400 (품목명 목록, PR #76 리뷰 PM 결정)
           → 승인·발주가 하나도 생기지 않고 초안은 PENDING 그대로
         - 발주 순서: 거래처 id 오름차순
+        - 발주에 그 시점의 거래처 id·이름을 저장한다 (#80). 조회는 저장값을 쓴다
         """
         if db.query(Order.id).filter(Order.draft_id == draft.id).first():
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="이미 발주가 생성된 초안입니다.")
@@ -58,9 +60,22 @@ class OrderService:
         for product_id, qty in lines:
             groups[product_info[product_id][0]].append((product_id, qty))
 
+        supplier_names = {
+            sid: name
+            for sid, name in db.query(Supplier.id, Supplier.name)
+            .filter(Supplier.store_id == store_id, Supplier.id.in_(list(groups)))
+            .all()
+        }
+
         orders = []
         for supplier_id in sorted(groups):
-            order = Order(store_id=store_id, draft_id=draft.id, status="ORDERED")
+            order = Order(
+                store_id=store_id,
+                draft_id=draft.id,
+                status="ORDERED",
+                supplier_id=supplier_id,
+                supplier_name=supplier_names.get(supplier_id),
+            )
             db.add(order)
             db.flush()  # order.id 발급
             for product_id, qty in groups[supplier_id]:

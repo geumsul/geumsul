@@ -18,6 +18,9 @@ class Settings(BaseSettings):
 
     CORS_ORIGINS: str = "http://localhost:3000,http://localhost:5173"
 
+    # AI 배치 등 내부 호출용 키 (X-Internal-Token 헤더). 비어 있으면 내부 API(예측 적재)는 503 (#58)
+    INTERNAL_API_TOKEN: str = ""
+
     @field_validator("DATABASE_URL")
     @classmethod
     def use_psycopg_driver(cls, v: str) -> str:
