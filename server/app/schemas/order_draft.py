@@ -84,6 +84,17 @@ class DummyDraftResult(BaseModel):
     draft_id: int
     item_id: int
 
+class SkippedMenu(BaseModel):
+    menu_id: int
+    menu_name: str
+
+
+class DraftGenerateResult(BaseModel):
+    """POST /order-drafts/generate 응답 (#65)."""
+    message: str
+    created: bool                              # true = 새 초안 / false = 오늘 대기 중인 초안을 갱신했거나 만들 게 없음
+    draft: Optional[OrderDraftResponse] = None  # 부족한 재료가 없고 오늘 초안도 없으면 null
+    skipped_menus: List[SkippedMenu] = []       # 예측이 없어 계산에서 빠진 메뉴
 
 class DraftApproveResponse(OrderDraftResponse):
     """승인 결과 = 초안 + 자동 생성된 발주 id"""

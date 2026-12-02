@@ -1,4 +1,4 @@
-"""발주 초안 API — 조회·수정·승인/반려 (초안 생성 로직은 AI 모듈 담당)."""
+"""발주 초안 API — 예측 기반 생성(#65)·조회·수정·승인/반려."""
 from typing import List, Optional
 
 from fastapi import APIRouter, Query
@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query
 from app.api.deps import CurrentStore, CurrentUser, DbSession
 from app.schemas.order_draft import (
     DraftApproveResponse,
+    DraftGenerateResult,
     DraftStatus,
     DummyDraftResult,
     OrderDraftItemLogResponse,
@@ -13,10 +14,24 @@ from app.schemas.order_draft import (
     OrderDraftItemUpdate,
     OrderDraftResponse,
 )
+from app.services.draft_generation_service import DraftGenerationService
 from app.services.order_draft_service import OrderDraftService
 from app.services.order_view import draft_views, single_draft_item_view
 
 router = APIRouter()
+
+
+@router.post("/generate", response_model=DraftGenerateResult)
+def generate_order_draft(store: CurrentStore, db: DbSession):
+    """예측(forecasts) 기반 발주 초안 생성 (#65).
+
+    - 품목별 기간 = 리드타임 + 발주주기 (오늘부터)
+    - 예측 재료 수요 = Σ (기간 내 메뉴별 예측 판매량 × 레시피 사용량), 활성 모델 버전만
+    - 부족분 = max(0, 예측 재료 수요 + 안전재고 − 현재 재고 − 입고 예정) → 묶음 단위로 올림
+    - 오늘 대기(PENDING) 중인 초안이 있으면 새로 만들지 않고 갱신 (사장님이 고친 수량은 유지)
+    - 예측이 없는 메뉴는 skipped_menus 로 알려 줌
+    """
+    return DraftGenerationService.generate(db, store.id)
 
 
 @router.get("/", response_model=List[OrderDraftResponse])
@@ -74,7 +89,7 @@ def reject_draft(draft_id: int, store: CurrentStore, db: DbSession):
 @router.post(
     "/dummy",
     response_model=DummyDraftResult,
-    description="[테스트용] AI 모듈이 초안을 생성해 줬다고 가정합니다. (내 매장 첫 번째 품목, 추천 10개)",
+    description="[개발용] 화면 확인용 가짜 초안 (내 매장 첫 번째 품목, 추천 10개). 운영에서는 POST /order-drafts/generate 를 쓴다.",
 )
 def create_dummy_draft(store: CurrentStore, db: DbSession):
     return OrderDraftService.create_dummy_draft(db, store.id)
