@@ -95,17 +95,36 @@ class OrderDraftService:
         )
 
     @staticmethod
-    def approve_draft(db: Session, store_id: int, draft_id: int) -> tuple[OrderDraft, Order]:
-        """초안 승인 + 실제 발주 자동 생성 (둘 다 성공해야 저장)."""
-        draft = OrderDraftService.get_draft(db, store_id, draft_id)
+    def approve_draft(db: Session, store_id: int, draft_id: int) -> tuple[OrderDraft, list[Order]]:
+        """초안 승인 + 거래처별 발주 자동 생성 (전부 성공해야 저장, #65).
+
+        - 이미 APPROVED 인 초안 → 409 (중복 승인 방지)
+        - REJECTED 인 초안 → 400
+        - 동시에 두 번 승인 요청이 와도 초안 행을 잠가서(FOR UPDATE) 한 번만 처리
+        """
+        draft = (
+            db.query(OrderDraft)
+            .filter(OrderDraft.id == draft_id, OrderDraft.store_id == store_id)
+            .with_for_update()
+            .first()
+        )
+        if not draft:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="발주 초안을 찾을 수 없습니다.")
+        if draft.status == "APPROVED":
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="이미 승인된 초안입니다.")
         OrderDraftService._ensure_pending(draft)
 
-        order = OrderService.create_order_from_draft(db, store_id, draft)  # 실패하면 여기서 400, 승인도 취소됨
-        draft.status = "APPROVED"
-        db.commit()
+        try:
+            orders = OrderService.create_orders_from_draft(db, store_id, draft)  # 실패하면 승인도 취소
+            draft.status = "APPROVED"
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
         db.refresh(draft)
-        db.refresh(order)
-        return draft, order
+        for order in orders:
+            db.refresh(order)
+        return draft, orders
 
     @staticmethod
     def reject_draft(db: Session, store_id: int, draft_id: int) -> OrderDraft:
@@ -124,7 +143,8 @@ class OrderDraftService:
             db.query(Product)
             .filter(Product.store_id == store_id, Product.is_active.is_(True))
             .order_by(Product.id)
-            .first()        )
+            .first()
+        )
         if not product:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="매장에 등록된 품목이 없습니다.")
 
@@ -136,7 +156,10 @@ class OrderDraftService:
             draft_id=draft.id,
             product_id=product.id,
             suggested_quantity=10,
-            predict_reason="내일 기온 하락으로 국물류 재료 수요 증가 예상",
+            explanation={
+                "factors": [{"feature": "dummy", "label": "테스트용 더미 초안 (예측값 아님)", "effect": None}],
+                "cold_start": False,
+            },
         )
         db.add(item)
         db.commit()

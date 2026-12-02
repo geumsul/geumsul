@@ -87,7 +87,11 @@ def draft_item_view(item: OrderDraftItem, products: dict[int, dict]) -> dict:
         "suggested_quantity": item.suggested_quantity,
         "adjusted_quantity": item.adjusted_quantity,
         "quantity": quantity,
-        "predict_reason": item.predict_reason,
+        "forecast_qty": item.forecast_qty,
+        "current_stock": item.current_stock,
+        "incoming_qty": item.incoming_qty,
+        "safety_stock": item.safety_stock,
+        "explanation": item.explanation,
         **_product_fields(item.product_id, quantity, products),
     }
 
@@ -116,12 +120,18 @@ def order_view(order: Order, products: dict[int, dict]) -> dict:
         }
         for i in sorted(order.items, key=lambda i: i.id)
     ]
+    # 발주의 거래처 = 품목들의 거래처 (#65 부터 승인 시 거래처별로 나누므로 보통 1곳). 섞여 있으면 null
+    supplier_ids = {i["supplier_id"] for i in items}
+    supplier_id = supplier_ids.pop() if len(supplier_ids) == 1 else None
+    supplier_name = next((i["supplier_name"] for i in items if i["supplier_id"] == supplier_id), None) if supplier_id else None
     return {
         "id": order.id,
         "store_id": order.store_id,
         "draft_id": order.draft_id,
         "status": order.status,
         "created_at": order.created_at,
+        "supplier_id": supplier_id,
+        "supplier_name": supplier_name,
         "item_count": len(items),
         "total_amount": _total([i["amount"] for i in items]),
         "items": items,

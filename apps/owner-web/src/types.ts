@@ -132,7 +132,7 @@ export type DraftItem = {
   name: string;
   detail: string;
   stock: number | null; // 현재고 (재고 목록에서 붙임)
-  demand: number | null; // 예측 수요. 서버에 아직 없음
+  demand: number | null; // 예측 수요 (서버 forecast_qty, #65). 더미·예전 초안은 null
   recommended: number;
   final: number; // 사장님이 고친 최종 수량
   unit: string;
@@ -140,7 +140,7 @@ export type DraftItem = {
   price: number | null; // 단가 (묶음 1개 가격). 없으면 null
   packSize?: number | null; // 묶음 1개에 든 기본 단위 수량. 없으면 price를 기본 단위 1개 가격으로 봄 (서버와 같은 계산)
   factors: DraftFactor[]; // TODO: AI 쪽 JSON 구조 나오면 맞추기
-  reason?: string; // 서버 predict_reason (AI 예측 근거 글)
+  reason?: string; // AI 예측 근거 글 (서버 explanation.factors 의 label 을 이어 붙임, #65)
 };
 
 export type DraftDetail = DraftSummary & { items: DraftItem[] };

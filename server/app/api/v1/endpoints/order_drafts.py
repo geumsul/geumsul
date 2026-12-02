@@ -1,4 +1,4 @@
-"""발주 초안 API — 조회·수정·승인/반려 (초안 생성 로직은 AI 모듈 담당)."""
+"""발주 초안 API — 예측 기반 생성(#65)·조회·수정·승인/반려."""
 from typing import List, Optional
 
 from fastapi import APIRouter, Query
@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query
 from app.api.deps import CurrentStore, CurrentUser, DbSession
 from app.schemas.order_draft import (
     DraftApproveResponse,
+    DraftGenerateResult,
     DraftStatus,
     DummyDraftResult,
     OrderDraftItemLogResponse,
@@ -13,10 +14,24 @@ from app.schemas.order_draft import (
     OrderDraftItemUpdate,
     OrderDraftResponse,
 )
+from app.services.draft_generation_service import DraftGenerationService
 from app.services.order_draft_service import OrderDraftService
-from app.services.order_view import draft_views, single_draft_item_view
+from app.services.order_view import draft_views, order_views, single_draft_item_view
 
 router = APIRouter()
+
+
+@router.post("/generate", response_model=DraftGenerateResult)
+def generate_order_draft(store: CurrentStore, db: DbSession):
+    """예측(forecasts) 기반 발주 초안 생성 (#65).
+
+    - 품목별 기간 = 리드타임 + 발주주기 (오늘부터)
+    - 예측 재료 수요 = Σ (기간 내 메뉴별 예측 판매량 × 레시피 사용량), 활성 모델 버전만
+    - 부족분 = max(0, 예측 재료 수요 + 안전재고 − 현재 재고 − 입고 예정) → 묶음 단위로 올림
+    - 오늘 대기(PENDING) 중인 초안이 있으면 새로 만들지 않고 갱신 (사장님이 고친 수량은 유지)
+    - 예측이 없는 메뉴는 skipped_menus 로 알려 줌
+    """
+    return DraftGenerationService.generate(db, store.id)
 
 
 @router.get("/", response_model=List[OrderDraftResponse])
@@ -57,12 +72,20 @@ def adjust_draft_item(
 
 @router.post("/{draft_id}/approve", response_model=DraftApproveResponse)
 def approve_draft(draft_id: int, store: CurrentStore, db: DbSession):
-    """초안 승인 → 실제 발주(Order)가 자동 생성되고 order_id 를 돌려준다.
+    """초안 승인 → 품목의 거래처별로 발주(Order)를 나눠 자동 생성한다 (#65).
 
-    수량은 사장님 수정값(없으면 AI 추천값)을 쓰고, 0개 품목은 발주에서 빠진다.
+    - 수량은 사장님 수정값(없으면 추천값), 0개 품목은 발주에서 빠짐
+    - 발주할 품목 중 거래처가 지정되지 않은 게 있으면 400 (detail 에 품목명 목록), 초안은 PENDING 유지
+    - 응답: order_ids(전부), orders(상세), order_id(첫 번째, 예전 응답 호환용)
+    - 이미 승인된 초안 409, 반려된 초안 400
     """
-    draft, order = OrderDraftService.approve_draft(db, store.id, draft_id)
-    return {**draft_views(db, store.id, [draft])[0], "order_id": order.id}
+    draft, orders = OrderDraftService.approve_draft(db, store.id, draft_id)
+    return {
+        **draft_views(db, store.id, [draft])[0],
+        "order_id": orders[0].id,
+        "order_ids": [o.id for o in orders],
+        "orders": order_views(db, store.id, orders),
+    }
 
 
 @router.post("/{draft_id}/reject", response_model=OrderDraftResponse)
@@ -74,7 +97,7 @@ def reject_draft(draft_id: int, store: CurrentStore, db: DbSession):
 @router.post(
     "/dummy",
     response_model=DummyDraftResult,
-    description="[테스트용] AI 모듈이 초안을 생성해 줬다고 가정합니다. (내 매장 첫 번째 품목, 추천 10개)",
+    description="[개발용] 화면 확인용 가짜 초안 (내 매장 첫 번째 품목, 추천 10개). 운영에서는 POST /order-drafts/generate 를 쓴다.",
 )
 def create_dummy_draft(store: CurrentStore, db: DbSession):
     return OrderDraftService.create_dummy_draft(db, store.id)

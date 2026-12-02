@@ -1,9 +1,10 @@
-from tests.utils import auth_headers, owner_with_store
+from tests.utils import auth_headers, default_supplier_id, owner_with_store
 
 
 def setup_draft(client, headers, names=("양파",)) -> tuple[int, list[int]]:
+    supplier_id = default_supplier_id(client, headers)  # 거래처 없는 품목은 승인 불가 (#65)
     for n in names:
-        client.post("/api/v1/products/", json={"name": n}, headers=headers)
+        client.post("/api/v1/products/", json={"name": n, "supplier_id": supplier_id}, headers=headers)
     body = client.post("/api/v1/order-drafts/dummy", headers=headers).json()
     detail = client.get(f"/api/v1/order-drafts/{body['draft_id']}", headers=headers).json()
     return body["draft_id"], [i["id"] for i in detail["items"]]

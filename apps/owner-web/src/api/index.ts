@@ -367,7 +367,11 @@ type DraftItemResponse = {
   supplierName?: string | null;
   suggestedQuantity: number;
   adjustedQuantity: number | null;
-  predictReason?: string | null;
+  // 계산 근거 (#65). 예측 기반 생성(/order-drafts/generate) 초안만 값이 있고, 더미·예전 초안은 null
+  forecastQty?: number | null;
+  currentStock?: number | null;
+  // 예측 근거 (#65, predict_reason 대체)
+  explanation?: { factors?: { feature: string; label: string; effect?: number | null }[]; coldStart?: boolean } | null;
   unitPrice?: number | null;
   packSize?: number | null;
 };
@@ -382,7 +386,14 @@ const toDraftSummary = (draft: DraftResponse): DraftSummary => ({
   status: lower<DraftStatus>(draft.status),
 });
 
-/** 초안 상세: 현재고만 재고 목록에서 붙임 */
+/** 예측 근거 글: explanation.factors 의 label 을 이어 붙임 (#65). 콜드 스타트면 안내 문구 추가 */
+function explanationText(explanation: DraftItemResponse['explanation']): string | undefined {
+  const labels = (explanation?.factors ?? []).map((factor) => factor.label).filter((label) => !!label);
+  if (explanation?.coldStart) labels.push('판매 이력이 적어 추정한 값이에요');
+  return labels.length ? labels.join(' · ') : undefined;
+}
+
+/** 초안 상세: 현재고는 초안의 current_stock(#65), 없으면(더미·예전 초안) 재고 목록에서 붙임 */
 async function fetchDraft(id: number): Promise<DraftDetail> {
   const [draft, inventory, labels] = await Promise.all([request<DraftResponse>(`/order-drafts/${id}`), fetchInventory(), productLabels()]);
   const stockOf = new Map(inventory.map((row) => [row.productId, Number(row.quantity)]));
@@ -392,8 +403,8 @@ async function fetchDraft(id: number): Promise<DraftDetail> {
       id: line.id,
       name: line.productName ?? `품목 #${line.productId}`,
       detail: '',
-      stock: stockOf.get(line.productId) ?? null,
-      demand: null, // 예측 수요는 #65
+      stock: line.currentStock != null ? Number(line.currentStock) : stockOf.get(line.productId) ?? null,
+      demand: line.forecastQty != null ? Number(line.forecastQty) : null, // 기간 내 예측 재료 수요 (#65)
       recommended,
       final: line.adjustedQuantity != null ? Number(line.adjustedQuantity) : recommended,
       unit: labels.unitLabel(line.unit),
@@ -401,7 +412,7 @@ async function fetchDraft(id: number): Promise<DraftDetail> {
       price: line.unitPrice ?? null,
       packSize: line.packSize ?? null,
       factors: [],
-      reason: line.predictReason ?? undefined,
+      reason: explanationText(line.explanation),
     };
   });
   return { ...toDraftSummary(draft), items };

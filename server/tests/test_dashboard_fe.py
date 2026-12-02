@@ -5,13 +5,14 @@ from datetime import datetime, timedelta, timezone
 from app.models.order import Order
 from app.services.dashboard_service import today_kst
 from tests.conftest import TestingSession
-from tests.utils import owner_with_store
+from tests.utils import default_supplier_id, owner_with_store
 
 URL = "/api/v1/dashboard/summary"
 
 
 def create_product(client, headers, **fields) -> int:
-    body = {"name": "원두", "unit": "g", **fields}
+    # 거래처가 있어야 발주(승인)까지 할 수 있다 (#65)
+    body = {"name": "원두", "unit": "g", "supplier_id": default_supplier_id(client, headers), **fields}
     res = client.post("/api/v1/products/", json=body, headers=headers)
     assert res.status_code == 201, res.text
     return res.json()["id"]

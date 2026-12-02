@@ -1,5 +1,5 @@
 """품목 논리 삭제 (#41): 재고·판매 이력이 있어도 500 없이 삭제되고, 이력은 보존된다."""
-from tests.utils import owner_with_store
+from tests.utils import default_supplier_id, owner_with_store
 
 PRODUCTS_URL = "/api/v1/products/"
 
@@ -59,7 +59,7 @@ def test_deleted_product_cannot_be_updated_or_deleted_again(client):
 def test_delete_product_used_in_orders_and_sales_history(client):
     """발주·판매 이력이 있는 품목도 삭제되고, 발주 이력은 그대로 조회된다."""
     headers = owner_with_store(client)
-    bean = create_product(client, headers)
+    bean = create_product(client, headers, supplier_id=default_supplier_id(client, headers))  # 승인하려면 거래처 필요 (#65)
     receive(client, headers, bean, 1000)
 
     # 발주 이력: 더미 초안 → 승인 → 입고

@@ -17,7 +17,15 @@ class OrderDraftItemLog(Base):
     id = Column(Integer, primary_key=True, index=True)
     store_id = Column(Integer, ForeignKey("stores.id", ondelete="RESTRICT"), index=True, nullable=False)
     draft_id = Column(Integer, ForeignKey("order_drafts.id", ondelete="CASCADE"), index=True, nullable=False)
-    item_id = Column(Integer, ForeignKey("order_draft_items.id", ondelete="CASCADE"), index=True, nullable=False)
+    # 초안을 다시 만들 때(#65 generate) 더 이상 부족하지 않은 품목은 초안에서 빠진다.
+    # 그래도 사장님 수정 이력(학습 데이터)은 남겨야 하므로 CASCADE 가 아니라 SET NULL.
+    # (draft_id, product_id 로 어떤 초안·품목의 이력인지 계속 알 수 있다)
+    item_id = Column(
+        Integer,
+        ForeignKey("order_draft_items.id", ondelete="SET NULL", name="fk_order_draft_item_logs_item_id"),
+        index=True,
+        nullable=True,
+    )
     product_id = Column(Integer, ForeignKey("products.id"), index=True, nullable=False)
 
     suggested_quantity = Column(Numeric(12, 3), nullable=False)  # AI 추천 수량 (수정 시점 기준)
