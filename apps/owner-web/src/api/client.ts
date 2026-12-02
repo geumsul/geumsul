@@ -64,6 +64,9 @@ const NUMERIC_KEYS = new Set([
   // 서버 필드 (#53)
   'leadTime', 'suggestedQuantity', 'adjustedQuantity', 'currentQuantity', 'totalRows', 'created', 'updated',
   'thisWeekOrderAmount', 'thisWeekOrderQuantity', 'todaySalesRevenue',
+  // numeric 컬럼이라 "1000.000"처럼 올 수 있는 것들 (묶음 단위·단가·합계·최소 주문 수량)
+  'packSize', 'unitPrice', 'totalAmount', 'actualQuantity', 'minOrderQuantity',
+  'previousAdjustedQuantity', 'adjustedBaseQuantity', 'forecastQty', 'currentStock',
 ]);
 
 function fromServer(value: unknown): unknown {

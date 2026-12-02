@@ -22,6 +22,18 @@ export type Store = {
 /** 매장 등록·수정 때 보내는 값. 업종은 api에서 'cafe'로 고정해서 붙임 */
 export type StoreInput = { name: string; address: string };
 
+/* ---------- 거래처 ---------- */
+
+export type Supplier = {
+  id: number;
+  name: string;
+  contactInfo: string | null; // 연락처
+  orderDeadline: string | null; // 주문 마감 시각 "HH:MM" (24시간)
+  minOrderQuantity: number; // 최소 주문 수량 (1 이상)
+};
+
+export type SupplierInput = Omit<Supplier, 'id'>;
+
 /* ---------- 품목 ---------- */
 
 export type Item = {
@@ -33,7 +45,8 @@ export type Item = {
   unitPrice: number | null; // 묶음 1개 가격 (원). 발주 금액 계산에 씀
   safetyStock: number;
   leadTimeDays: number;
-  supplier: string;
+  supplierId: number | null; // 거래처 id. null이면 거래처 미지정 (거래처를 지우면 그 품목은 null이 됨)
+  supplier: string; // 화면에 보여줄 거래처 이름. 미지정이면 ''
 };
 
 export type ItemInput = Omit<Item, 'id'>;
@@ -132,15 +145,23 @@ export type DraftItem = {
   name: string;
   detail: string;
   stock: number | null; // 현재고 (재고 목록에서 붙임)
-  demand: number | null; // 예측 수요 (서버 forecast_qty, #65). 더미·예전 초안은 null
+  demand: number | null; // 예측 수요 (서버 forecast_qty, #65). 수동·예전 초안은 null
   recommended: number;
   final: number; // 사장님이 고친 최종 수량
   unit: string;
-  supplier: string;
+  productId: number; // 품목 id (발주 초안에서 거래처 바로 지정할 때 씀)
+  supplier: string; // 거래처 이름. 미지정이면 ''
   price: number | null; // 단가 (묶음 1개 가격). 없으면 null
   packSize?: number | null; // 묶음 1개에 든 기본 단위 수량. 없으면 price를 기본 단위 1개 가격으로 봄 (서버와 같은 계산)
   factors: DraftFactor[]; // TODO: AI 쪽 JSON 구조 나오면 맞추기
   reason?: string; // AI 예측 근거 글 (서버 explanation.factors 의 label 을 이어 붙임, #65)
+  /**
+   * 초안 다시 만들 때 추천값이 바뀌어서 사장님이 고친 수량을 초기화했는지 (서버 suggestion_changed)
+   * true면 final은 새 추천값이고, previousAdjusted에 예전에 고쳤던 수량이 있음
+   * 추천값이 그대로면 서버가 고친 수량을 유지해서 false
+   */
+  suggestionChanged?: boolean;
+  previousAdjusted?: number | null; // 서버 previous_adjusted_quantity
 };
 
 export type DraftDetail = DraftSummary & { items: DraftItem[] };

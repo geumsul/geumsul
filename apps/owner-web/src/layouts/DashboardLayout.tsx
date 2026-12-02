@@ -8,11 +8,12 @@ import { DraftsPage } from '../pages/DraftsPage';
 import { OrdersPage } from '../pages/OrdersPage';
 import { InventoryPage } from '../pages/InventoryPage';
 import { ItemsPage } from '../pages/ItemsPage';
+import { SuppliersPage } from '../pages/SuppliersPage';
 import { MenusPage } from '../pages/MenusPage';
 import { SalesUploadPage } from '../pages/SalesUploadPage';
 import { StoreSettingsPage } from '../pages/StoreSettingsPage';
 
-export type PageKey = 'home' | 'drafts' | 'orders' | 'inventory' | 'items' | 'menus' | 'sales' | 'settings';
+export type PageKey = 'home' | 'drafts' | 'orders' | 'inventory' | 'items' | 'suppliers' | 'menus' | 'sales' | 'settings';
 
 /** 사이드바 메뉴. TODO: react-router 붙이면 path도 같이 두기 */
 const MENU: { key: PageKey; label: string; icon: IconName }[] = [
@@ -21,6 +22,7 @@ const MENU: { key: PageKey; label: string; icon: IconName }[] = [
   { key: 'orders', label: '발주 내역', icon: 'history' },
   { key: 'inventory', label: '재고', icon: 'inventory' },
   { key: 'items', label: '품목 관리', icon: 'items' },
+  { key: 'suppliers', label: '거래처', icon: 'truck' },
   { key: 'menus', label: '메뉴·레시피', icon: 'coffee' },
   { key: 'sales', label: '판매 업로드', icon: 'upload' },
   { key: 'settings', label: '매장 설정', icon: 'settings' },
@@ -87,7 +89,8 @@ export function DashboardLayout({ user, store, initialPage = 'home', onStoreChan
         {page === 'drafts' && <DraftsPage onChanged={drafts.reload} />}
         {page === 'orders' && <OrdersPage />}
         {page === 'inventory' && <InventoryPage />}
-        {page === 'items' && <ItemsPage />}
+        {page === 'items' && <ItemsPage onOpenSuppliers={() => setPage('suppliers')} />}
+        {page === 'suppliers' && <SuppliersPage />}
         {page === 'menus' && <MenusPage />}
         {page === 'sales' && <SalesUploadPage />}
         {page === 'settings' && <StoreSettingsPage onStoreChange={onStoreChange} onRegisterStore={onRegisterStore} />}

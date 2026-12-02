@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react';
-import { draftsApi } from '../api';
-import type { DraftDetail, DraftStatus } from '../types';
+import { draftsApi, suppliersApi } from '../api';
+import type { DraftDetail, DraftItem, DraftStatus, Supplier } from '../types';
 import { useAsync } from '../hooks/useAsync';
 import { formatDate, formatDayOfMonth, formatRelative, formatWeekday, formatWon } from '../utils/format';
 
@@ -10,12 +10,35 @@ const dateOf = (draft: { targetDate: string | null; createdAt: string }) => draf
 const qty = (value: number | null, unit: string) => (value === null ? '-' : `${value.toLocaleString()} ${unit}`);
 import { Icon } from '../components/Icon';
 import { PageHeading } from '../components/PageHeading';
-import { DRAFT_STATUS_LABEL, DraftStatusBadge } from '../components/StatusBadge';
+import { SupplierModal } from '../components/SupplierModal';
+import { DRAFT_STATUS_LABEL, DraftStatusBadge, StatusBadge } from '../components/StatusBadge';
 import { AsyncView, EmptyState } from '../components/StateView';
+
+const NEW_SUPPLIER = 'new';
+
+/**
+ * 거래처 미지정 품목 행에서 바로 거래처 고르기. "+ 새 거래처 추가" 고르면 모달 띄움
+ * 고르면 그 품목(품목 관리)의 거래처가 바뀜
+ */
+function SupplierPicker({ item, suppliers, disabled, onPick, onAddNew }: { item: DraftItem; suppliers: Supplier[]; disabled: boolean; onPick: (supplierId: number) => void; onAddNew: () => void }) {
+  return (
+    <select className="draft-supplier-select" aria-label={`${item.name} 거래처 지정`} value="" disabled={disabled}
+      onClick={(event) => event.stopPropagation()}
+      onChange={(event) => (event.target.value === NEW_SUPPLIER ? onAddNew() : event.target.value && onPick(Number(event.target.value)))}>
+      <option value="">거래처 지정</option>
+      {suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
+      <option value={NEW_SUPPLIER}>+ 새 거래처 추가</option>
+    </select>
+  );
+}
 
 /** 발주 초안 상세. 행 누르면 AI 근거 펼쳐짐, '대기'일 때만 수정 가능 */
 function DraftDetailView({ draftId, onBack, onChanged }: { draftId: number; onBack: () => void; onChanged: () => void }) {
   const draft = useAsync(() => draftsApi.get(draftId), [draftId]);
+  // 거래처 미지정 품목에 바로 지정할 때 쓰는 거래처 목록
+  const suppliers = useAsync(() => suppliersApi.list(), []);
+  const [assigning, setAssigning] = useState<number | null>(null); // 거래처 지정 중인 초안 품목 id
+  const [newSupplierFor, setNewSupplierFor] = useState<DraftItem | null>(null); // 새 거래처 만들어서 지정할 품목
   const [edits, setEdits] = useState<Record<number, number>>({}); // 고친 수량 (승인할 때 저장)
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
@@ -42,6 +65,27 @@ function DraftDetailView({ draftId, onBack, onChanged }: { draftId: number; onBa
     }
   };
 
+  /** 미지정 품목에 거래처 지정 → 초안 다시 받아서 보여줌 (고친 최종 수량은 그대로 둠) */
+  const assign = async (item: DraftItem, supplierId: number) => {
+    setAssigning(item.id);
+    setError('');
+    try {
+      draft.setData(await draftsApi.assignSupplier(draftId, item.productId, supplierId));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '거래처를 지정하지 못했어요.');
+    } finally {
+      setAssigning(null);
+    }
+  };
+
+  const supplierCreated = (supplier: Supplier) => {
+    suppliers.setData((list) => [...list, supplier]);
+    if (!suppliers.data) suppliers.reload();
+    const target = newSupplierFor;
+    setNewSupplierFor(null);
+    if (target) void assign(target, supplier.id);
+  };
+
   return (
     <div className="content draft-detail-page">
       <section className="draft-detail-heading">
@@ -55,12 +99,30 @@ function DraftDetailView({ draftId, onBack, onChanged }: { draftId: number; onBa
           const amounts = current.items.flatMap((item) => (item.price === null ? [] : [Math.round((finalOf(item.id, item.final) / (item.packSize || 1)) * item.price)]));
           const total = amounts.length ? amounts.reduce((sum, amount) => sum + amount, 0) : null;
           const changedCount = current.items.filter((item) => finalOf(item.id, item.final) !== item.recommended).length;
+          // 거래처 미지정 품목은 발주를 보낼 곳이 없음 → 대기 중이면 승인 전에 지정하게 함
+          // TODO(#65): 서버가 거래처별로 발주를 나누면 미지정 품목 제외 규칙 맞추기. 지금은 서버가 미지정도 발주 1건에 넣음
+          const unassigned = current.items.filter((item) => !item.supplier);
+          const blocked = editable && unassigned.length > 0;
+          // 추천이 바뀌어 사장님 수정값이 초기화된 품목 (지금 다시 고친 건 빼고)
+          const resetItems = current.items.filter((item) => item.suggestionChanged && item.previousAdjusted != null && edits[item.id] === undefined);
           return <>
             <div className="draft-title-line">
               <div><h1>{formatDate(dateOf(current))} 발주 초안</h1><p>{current.targetDate ? `${formatWeekday(current.targetDate)} 입고 예정 · ` : ''}AI가 {formatRelative(current.createdAt)}에 생성했어요.</p></div>
               <DraftStatusBadge status={current.status} />
             </div>
             <div className="draft-ai-notice"><span><Icon name="sparkle" size={20} /></span><div><strong>예상 수요를 분석한 발주 초안이에요</strong><p>판매 추세, 요일, 날씨와 현재 재고를 함께 분석했습니다. 최종 수량을 확인하고 승인해주세요.</p></div></div>
+            {editable && resetItems.length > 0 && (
+              <div className="draft-reset-notice" role="status">
+                <Icon name="refresh" size={18} />
+                <div><strong>AI 추천이 바뀌어 고친 수량을 초기화한 품목이 {resetItems.length}개 있어요</strong><p>새 추천 수량으로 바뀌었어요. 예전 수량이 맞으면 최종 수량을 다시 고쳐주세요.</p></div>
+              </div>
+            )}
+            {blocked && (
+              <div className="draft-unassigned-notice" role="alert">
+                <Icon name="alert" size={19} />
+                <div><strong>거래처를 지정해야 발주할 수 있어요</strong><p>거래처 미지정 품목 {unassigned.length}개: {unassigned.map((item) => item.name).join(', ')}. 아래 표의 거래처 칸에서 바로 지정할 수 있어요.</p></div>
+              </div>
+            )}
             <section className="draft-detail-card">
               <div className="draft-table-heading"><div><h2>추천 품목</h2><span>총 {current.items.length}개 품목</span></div><p><i /> 행을 클릭하면 AI 예측 근거를 볼 수 있어요.</p></div>
               {current.items.length === 0 ? <EmptyState icon="draft" title="추천할 품목이 없어요" description="재고가 충분해서 이번엔 발주할 게 없어요." /> : (
@@ -72,7 +134,7 @@ function DraftDetailView({ draftId, onBack, onChanged }: { draftId: number; onBa
                     const expanded = expandedId === item.id;
                     return (
                       <Fragment key={item.id}>
-                        <tr className={`draft-item-row ${expanded ? 'expanded' : ''}`} onClick={() => setExpandedId(expanded ? null : item.id)}>
+                        <tr className={`draft-item-row ${expanded ? 'expanded' : ''} ${!item.supplier ? 'unassigned-row' : ''}`} onClick={() => setExpandedId(expanded ? null : item.id)}>
                           <td><div className="inventory-name"><span>{item.name.slice(0, 1)}</span><div><strong>{item.name}</strong><small>{item.detail}</small></div></div></td>
                           <td className="right">{qty(item.stock, item.unit)}</td>
                           <td className="right"><strong>{qty(item.demand, item.unit)}</strong></td>
@@ -81,8 +143,14 @@ function DraftDetailView({ draftId, onBack, onChanged }: { draftId: number; onBa
                           <td className="right" onClick={(event) => event.stopPropagation()}>
                             <div className={`final-qty-input ${changed ? 'changed' : ''}`}><input type="number" min="0" step="1" value={final} disabled={!editable || saving} onChange={(event) => setEdits((current) => ({ ...current, [item.id]: Number(event.target.value) }))} /><span>{item.unit}</span></div>
                             {changed && <small className="changed-label">추천값에서 변경됨</small>}
+                            {!changed && item.suggestionChanged && item.previousAdjusted != null && edits[item.id] === undefined &&
+                              <small className="reset-label">추천이 바뀌어 수정값을 초기화했어요 ({item.previousAdjusted.toLocaleString()} → {item.final.toLocaleString()})</small>}
                           </td>
-                          <td>{item.unit}</td><td>{item.supplier ? <span className="supplier-name"><i />{item.supplier}</span> : '-'}</td>
+                          <td>{item.unit}</td>
+                          <td onClick={(event) => event.stopPropagation()}>{item.supplier ? <span className="supplier-name"><i />{item.supplier}</span>
+                            : editable ? (assigning === item.id ? <span className="draft-supplier-saving">지정 중...</span>
+                              : <SupplierPicker item={item} suppliers={suppliers.data ?? []} disabled={saving || assigning !== null} onPick={(supplierId) => void assign(item, supplierId)} onAddNew={() => setNewSupplierFor(item)} />)
+                            : <StatusBadge tone="warning">미지정</StatusBadge>}</td>
                           <td><button className="expand-button" aria-label="AI 예측 근거 보기"><Icon name="chevron" size={17} /></button></td>
                         </tr>
                         {expanded && <tr className="prediction-row"><td colSpan={8}>
@@ -111,14 +179,15 @@ function DraftDetailView({ draftId, onBack, onChanged }: { draftId: number; onBa
             </section>
             <div className="draft-bottom-bar">
               {error && <p className="form-error"><Icon name="alert" size={16} />{error}</p>}
-              <div className="draft-total-info"><span>총 예상 발주 금액<small>{changedCount > 0 ? `${changedCount}개 품목 수량 변경됨` : '모든 추천 수량을 확인해주세요'}</small></span><strong>{formatWon(total)} {total !== null && <small>원</small>}</strong></div>
+              <div className="draft-total-info"><span>총 예상 발주 금액<small>{blocked ? `거래처 미지정 품목 ${unassigned.length}개를 먼저 지정해주세요` : changedCount > 0 ? `${changedCount}개 품목 수량 변경됨` : '모든 추천 수량을 확인해주세요'}</small></span><strong>{formatWon(total)} {total !== null && <small>원</small>}</strong></div>
               {editable
-                ? <div className="draft-decision-buttons"><button disabled={saving} onClick={() => void decide(current, 'rejected')}>반려</button><button disabled={saving || current.items.length === 0} onClick={() => void decide(current, 'approved')}><Icon name="check" size={18} /> {saving ? '처리 중...' : '승인하고 발주하기'}</button></div>
+                ? <div className="draft-decision-buttons"><button disabled={saving} onClick={() => void decide(current, 'rejected')}>반려</button><button disabled={saving || current.items.length === 0 || blocked || assigning !== null} title={blocked ? '거래처 미지정 품목을 먼저 지정해주세요' : undefined} onClick={() => void decide(current, 'approved')}><Icon name="check" size={18} /> {saving ? '처리 중...' : '승인하고 발주하기'}</button></div>
                 : <div className="decision-complete"><Icon name={current.status === 'approved' ? 'check' : 'alert'} size={19} /><span>이 초안은 <strong>{DRAFT_STATUS_LABEL[current.status]}</strong> 처리되었습니다.</span></div>}
             </div>
           </>;
         }}
       </AsyncView>
+      {newSupplierFor && <SupplierModal supplier={null} existing={suppliers.data ?? []} onClose={() => setNewSupplierFor(null)} onSaved={supplierCreated} />}
     </div>
   );
 }

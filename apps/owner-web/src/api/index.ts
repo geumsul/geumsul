@@ -8,12 +8,13 @@
  */
 import type {
   DashboardSummary, DraftDetail, DraftItem, DraftStatus, DraftSummary, InventoryChange, InventoryItem, Item, ItemInput,
-  Menu, MenuInput, OrderDetail, OrderStatus, OrderSummary, SalesUploadResult, Store, StoreInput, User,
+  Menu, MenuInput, OrderDetail, OrderStatus, OrderSummary, SalesUploadResult, Store, StoreInput, Supplier, SupplierInput, User,
 } from '../types';
 import { BUSINESS_TYPE } from '../constants';
 import { ApiError, USE_MOCK, mockList, mockResponse, mockScenario, request, tokenStorage } from './client';
 import { accountMock } from '../mocks/account';
 import { itemsMock } from '../mocks/items';
+import { suppliersMock } from '../mocks/suppliers';
 import { menusMock } from '../mocks/menus';
 import { inventoryMock } from '../mocks/inventory';
 import { salesMock, SALES_CSV_TEMPLATE } from '../mocks/sales';
@@ -92,9 +93,50 @@ export const storesApi = {
   },
 };
 
-/* ---------- 거래처 · 품목 (서버 products) ---------- */
+/* ---------- 거래처 ---------- */
+/*
+ * 서버 /suppliers (store_id는 안 보냄. 로그인한 사장님 매장으로 자동 지정)
+ *   GET    /suppliers/       목록 (id 오름차순)
+ *   POST   /suppliers/       추가 { name, contact_info?, order_deadline?("HH:MM"), min_order_quantity?(1 이상) }
+ *   PUT    /suppliers/{id}   부분 수정 (보낸 필드만 바뀜)
+ *   DELETE /suppliers/{id}   삭제. 그 거래처 쓰던 품목은 지워지지 않고 거래처 미지정(supplier_id null)이 됨
+ * 서버는 같은 이름 거래처를 안 막아서 화면에서 막음 (SuppliersPage, SupplierModal)
+ */
 
-type SupplierResponse = { id: number; name: string };
+type SupplierResponse = { id: number; name: string; contactInfo?: string | null; orderDeadline?: string | null; minOrderQuantity?: number | null };
+
+const toSupplier = (supplier: SupplierResponse): Supplier => ({
+  id: supplier.id,
+  name: supplier.name,
+  contactInfo: supplier.contactInfo ?? null,
+  orderDeadline: supplier.orderDeadline ? supplier.orderDeadline.slice(0, 5) : null, // "14:00:00"으로 와도 "14:00"만
+  minOrderQuantity: Number(supplier.minOrderQuantity ?? 1),
+});
+
+/** 빈 칸은 null로 보냄 (서버 규칙: 연락처 100자, 마감 "HH:MM", 최소 주문 1 이상) */
+const toSupplierBody = (input: SupplierInput) => ({
+  name: input.name.trim(),
+  contactInfo: input.contactInfo?.trim() || null,
+  orderDeadline: input.orderDeadline || null,
+  minOrderQuantity: input.minOrderQuantity,
+});
+
+export const suppliersApi = {
+  list: async (): Promise<Supplier[]> =>
+    USE_MOCK ? mockResponse(() => mockList(suppliersMock.list())) : (await request<SupplierResponse[]>('/suppliers/')).map(toSupplier),
+  create: async (input: SupplierInput): Promise<Supplier> =>
+    USE_MOCK ? mockResponse(() => suppliersMock.create(toSupplierBody(input))) : toSupplier(await request<SupplierResponse>('/suppliers/', { method: 'POST', body: toSupplierBody(input) })),
+  update: async (id: number, input: SupplierInput): Promise<Supplier> =>
+    USE_MOCK ? mockResponse(() => suppliersMock.update(id, toSupplierBody(input))) : toSupplier(await request<SupplierResponse>(`/suppliers/${id}`, { method: 'PUT', body: toSupplierBody(input) })),
+  /** 삭제. 쓰던 품목은 거래처 미지정이 됨 */
+  remove: async (id: number): Promise<void> => {
+    if (USE_MOCK) { await mockResponse(() => suppliersMock.remove(id)); return; }
+    await request(`/suppliers/${id}`, { method: 'DELETE' });
+  },
+};
+
+/* ---------- 품목 (서버 products) ---------- */
+
 type ProductResponse = {
   id: number;
   name: string;
@@ -130,6 +172,7 @@ async function productLabels() {
 type ProductLabels = Awaited<ReturnType<typeof productLabels>>;
 
 const toItem = (product: ProductResponse, supplier: string, labels: ProductLabels): Item => ({
+  supplierId: product.supplierId ?? null,
   id: product.id,
   name: product.name,
   category: labels.categoryLabel(product.category),
@@ -141,9 +184,12 @@ const toItem = (product: ProductResponse, supplier: string, labels: ProductLabel
   supplier,
 });
 
-/** 화면은 이름(개, 원두, 거래처명)으로 고름 → 서버엔 값(ea, bean, supplier_id)으로 보냄 */
+/**
+ * 화면은 이름(개, 원두)으로 고름 → 서버엔 값(ea, bean)으로 보냄
+ * 거래처는 id로 고름 (이름이 같은 거래처가 있어도 헷갈리지 않게). 미지정이면 null
+ */
 async function toProductBody(input: ItemInput) {
-  const [suppliers, labels] = await Promise.all([fetchSuppliers(), productLabels()]);
+  const labels = await productLabels();
   return {
     name: input.name,
     unit: labels.unitValue(input.unit),
@@ -152,11 +198,11 @@ async function toProductBody(input: ItemInput) {
     packSize: input.packSize,
     safetyStock: input.safetyStock,
     leadTime: input.leadTimeDays,
-    supplierId: suppliers.find((supplier) => supplier.name === input.supplier)?.id ?? null,
+    supplierId: input.supplierId,
   };
 }
 
-export type ItemOptions = { categories: string[]; units: string[]; suppliers: string[] };
+export type ItemOptions = { categories: string[]; units: string[]; suppliers: Supplier[] };
 
 export const itemsApi = {
   async list(): Promise<Item[]> {
@@ -181,14 +227,14 @@ export const itemsApi = {
     if (USE_MOCK) return mockResponse(() => itemsMock.remove(id));
     await request(`/products/${id}`, { method: 'DELETE' });
   },
-  /** 품목 폼에서 고르는 값들. 카테고리·단위는 서버 선택지, 거래처는 서버 목록 */
+  /** 품목 폼에서 고르는 값들. 카테고리·단위는 서버 선택지, 거래처는 거래처 목록 */
   async options(): Promise<ItemOptions> {
-    if (USE_MOCK) return mockResponse(() => itemsMock.options());
+    if (USE_MOCK) return mockResponse(() => ({ ...itemsMock.options(), suppliers: mockList(suppliersMock.list()) }));
     const [suppliers, labels] = await Promise.all([fetchSuppliers(), productLabels()]);
     return {
       categories: labels.categories.map((option) => option.label),
       units: labels.units.map((option) => option.label),
-      suppliers: suppliers.map((supplier) => supplier.name),
+      suppliers: suppliers.map(toSupplier),
     };
   },
 };
@@ -367,13 +413,16 @@ type DraftItemResponse = {
   supplierName?: string | null;
   suggestedQuantity: number;
   adjustedQuantity: number | null;
-  // 계산 근거 (#65). 예측 기반 생성(/order-drafts/generate) 초안만 값이 있고, 더미·예전 초안은 null
+  // 계산 근거 (#65). 예측 기반 생성(/order-drafts/generate) 초안만 값이 있고, 수동·예전 초안은 null
   forecastQty?: number | null;
   currentStock?: number | null;
   // 예측 근거 (#65, predict_reason 대체)
   explanation?: { factors?: { feature: string; label: string; effect?: number | null }[]; coldStart?: boolean } | null;
   unitPrice?: number | null;
   packSize?: number | null;
+  // 초안 재생성 때 추천값이 바뀌어 수정값이 초기화됐으면 true + 예전 수정값 (화면 안내용)
+  suggestionChanged?: boolean | null;
+  previousAdjustedQuantity?: number | null;
 };
 type DraftResponse = { id: number; status: string; createdAt: string; itemCount?: number; totalAmount?: number | null; items?: DraftItemResponse[] };
 
@@ -393,7 +442,7 @@ function explanationText(explanation: DraftItemResponse['explanation']): string 
   return labels.length ? labels.join(' · ') : undefined;
 }
 
-/** 초안 상세: 현재고는 초안의 current_stock(#65), 없으면(더미·예전 초안) 재고 목록에서 붙임 */
+/** 초안 상세: 현재고는 초안의 current_stock(#65), 없으면(수동·예전 초안) 재고 목록에서 붙임 */
 async function fetchDraft(id: number): Promise<DraftDetail> {
   const [draft, inventory, labels] = await Promise.all([request<DraftResponse>(`/order-drafts/${id}`), fetchInventory(), productLabels()]);
   const stockOf = new Map(inventory.map((row) => [row.productId, Number(row.quantity)]));
@@ -401,6 +450,7 @@ async function fetchDraft(id: number): Promise<DraftDetail> {
     const recommended = Number(line.suggestedQuantity);
     return {
       id: line.id,
+      productId: line.productId,
       name: line.productName ?? `품목 #${line.productId}`,
       detail: '',
       stock: line.currentStock != null ? Number(line.currentStock) : stockOf.get(line.productId) ?? null,
@@ -413,6 +463,8 @@ async function fetchDraft(id: number): Promise<DraftDetail> {
       packSize: line.packSize ?? null,
       factors: [],
       reason: explanationText(line.explanation),
+      suggestionChanged: line.suggestionChanged ?? false,
+      previousAdjusted: line.previousAdjustedQuantity != null ? Number(line.previousAdjustedQuantity) : null,
     };
   });
   return { ...toDraftSummary(draft), items };
@@ -428,6 +480,16 @@ export const draftsApi = {
     if (USE_MOCK) return mockResponse(() => draftsMock.updateItem(draftId, itemId, final));
     await request(`/order-drafts/${draftId}/items/${itemId}`, { method: 'PATCH', body: { adjustedQuantity: final } });
     return fetchDraft(draftId);
+  },
+  /**
+   * 초안 품목 행에서 바로 거래처 지정. 실제로는 그 품목(products)의 거래처를 바꿈
+   * 품목 수정은 폼 값 전체를 보내는 방식이라 지금 품목 정보를 받아서 거래처만 바꿔 보냄
+   */
+  async assignSupplier(draftId: number, productId: number, supplierId: number): Promise<DraftDetail> {
+    const item = (await itemsApi.list()).find((entry) => entry.id === productId);
+    if (!item) throw new ApiError(404, '품목을 찾을 수 없어요. 품목 관리에서 확인해주세요.');
+    await itemsApi.update(productId, { ...item, supplierId });
+    return draftsApi.get(draftId);
   },
   async decide(id: number, status: Extract<DraftStatus, 'approved' | 'rejected'>): Promise<DraftDetail> {
     if (USE_MOCK) return mockResponse(() => draftsMock.setStatus(id, status));
