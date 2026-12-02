@@ -16,6 +16,16 @@ class Order(Base):
     draft_id = Column(
         Integer, ForeignKey("order_drafts.id", ondelete="SET NULL"), index=True, nullable=True
     )
+    # 발주 시점의 거래처 (#80). 나중에 품목의 거래처가 바뀌어도 과거 발주 표시는 그대로.
+    # 거래처를 삭제하면 id 는 NULL 이 되지만 이름(supplier_name)은 남는다.
+    # #65 이전 발주 중 거래처가 섞여 있던 발주는 둘 다 NULL.
+    supplier_id = Column(
+        Integer,
+        ForeignKey("suppliers.id", ondelete="SET NULL", name="fk_orders_supplier_id_suppliers"),
+        index=True,
+        nullable=True,
+    )
+    supplier_name = Column(String, nullable=True)  # 발주 시점 거래처명 스냅샷
     status = Column(String, default="ORDERED")  # ORDERED(발주완료), DELIVERED(입고완료)
     created_at = Column(DateTime(timezone=True), default=func.now())
 

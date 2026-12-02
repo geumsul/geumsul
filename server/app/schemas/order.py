@@ -35,7 +35,9 @@ class OrderResponse(BaseModel):
     draft_id: Optional[int] = None   # 이 발주를 만든 초안
     status: str                      # ORDERED(발주완료) / DELIVERED(입고완료)
     created_at: datetime
-    supplier_id: Optional[int] = None      # 이 발주의 거래처 (#65, 승인 시 거래처별로 나눔. #65 이전 발주는 null 일 수 있음)
+    # 이 발주의 거래처 = 발주 시점에 저장한 값 (#80). 품목의 거래처를 바꿔도 과거 발주는 그대로.
+    # 거래처를 삭제하면 supplier_id 는 null, supplier_name 은 남음. #65 이전에 거래처가 섞여 있던 발주는 둘 다 null
+    supplier_id: Optional[int] = None
     supplier_name: Optional[str] = None
     item_count: int = 0                    # 품목 수 (#54)
     total_amount: Optional[int] = None     # 합계 금액 (#54)
