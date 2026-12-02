@@ -25,3 +25,5 @@ services:
       args:
         # 프론트가 부를 API 주소 (EC2 탄력적 IP)
         VITE_API_BASE_URL: ${FRONTEND_API_URL:-http://43.202.249.225:8000}
+        # EC2 는 mock 대신 실제 서버 API 를 쓴다 (로컬 docker-compose.yml 은 Dockerfile 기본값 true)
+        VITE_USE_MOCK: "false"

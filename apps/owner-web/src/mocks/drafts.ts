@@ -41,7 +41,7 @@ function withTotals(draft: DraftDetail): DraftDetail {
   return {
     ...draft,
     itemCount: draft.items.length,
-    amount: draft.items.reduce((sum, item) => sum + item.final * item.price, 0),
+    amount: draft.items.reduce((sum, item) => sum + item.final * (item.price ?? 0), 0),
   };
 }
 

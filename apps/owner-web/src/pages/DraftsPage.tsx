@@ -2,7 +2,12 @@ import { Fragment, useState } from 'react';
 import { draftsApi } from '../api';
 import type { DraftDetail, DraftStatus } from '../types';
 import { useAsync } from '../hooks/useAsync';
-import { formatDate, formatDayOfMonth, formatRelative, formatWeekday } from '../utils/format';
+import { formatDate, formatDayOfMonth, formatRelative, formatWeekday, formatWon } from '../utils/format';
+
+/** 입고 예정일. 서버에 아직 없으면 생성일로 보여줌 */
+const dateOf = (draft: { targetDate: string | null; createdAt: string }) => draft.targetDate ?? draft.createdAt.slice(0, 10);
+/** 수량 표시. 서버에 없는 값은 "-" */
+const qty = (value: number | null, unit: string) => (value === null ? '-' : `${value.toLocaleString()} ${unit}`);
 import { Icon } from '../components/Icon';
 import { PageHeading } from '../components/PageHeading';
 import { DRAFT_STATUS_LABEL, DraftStatusBadge } from '../components/StatusBadge';
@@ -46,11 +51,13 @@ function DraftDetailView({ draftId, onBack, onChanged }: { draftId: number; onBa
         {(current) => {
           const editable = current.status === 'pending';
           const finalOf = (itemId: number, saved: number) => edits[itemId] ?? saved;
-          const total = current.items.reduce((sum, item) => sum + finalOf(item.id, item.final) * item.price, 0);
+          // 금액 = 최종 수량 ÷ 묶음 단위 × 묶음 단가 (서버 계산과 같음). 단가 있는 품목만 더하고, 하나도 없으면 "-"
+          const amounts = current.items.flatMap((item) => (item.price === null ? [] : [Math.round((finalOf(item.id, item.final) / (item.packSize || 1)) * item.price)]));
+          const total = amounts.length ? amounts.reduce((sum, amount) => sum + amount, 0) : null;
           const changedCount = current.items.filter((item) => finalOf(item.id, item.final) !== item.recommended).length;
           return <>
             <div className="draft-title-line">
-              <div><h1>{formatDate(current.targetDate)} 발주 초안</h1><p>{formatWeekday(current.targetDate)} 입고 예정 · AI가 {formatRelative(current.createdAt)}에 생성했어요.</p></div>
+              <div><h1>{formatDate(dateOf(current))} 발주 초안</h1><p>{current.targetDate ? `${formatWeekday(current.targetDate)} 입고 예정 · ` : ''}AI가 {formatRelative(current.createdAt)}에 생성했어요.</p></div>
               <DraftStatusBadge status={current.status} />
             </div>
             <div className="draft-ai-notice"><span><Icon name="sparkle" size={20} /></span><div><strong>예상 수요를 분석한 발주 초안이에요</strong><p>판매 추세, 요일, 날씨와 현재 재고를 함께 분석했습니다. 최종 수량을 확인하고 승인해주세요.</p></div></div>
@@ -67,21 +74,22 @@ function DraftDetailView({ draftId, onBack, onChanged }: { draftId: number; onBa
                       <Fragment key={item.id}>
                         <tr className={`draft-item-row ${expanded ? 'expanded' : ''}`} onClick={() => setExpandedId(expanded ? null : item.id)}>
                           <td><div className="inventory-name"><span>{item.name.slice(0, 1)}</span><div><strong>{item.name}</strong><small>{item.detail}</small></div></div></td>
-                          <td className="right">{item.stock.toLocaleString()} {item.unit}</td>
-                          <td className="right"><strong>{item.demand.toLocaleString()} {item.unit}</strong></td>
+                          <td className="right">{qty(item.stock, item.unit)}</td>
+                          <td className="right"><strong>{qty(item.demand, item.unit)}</strong></td>
                           <td className="right recommended-qty"><Icon name="sparkle" size={14} /> {item.recommended.toLocaleString()} {item.unit}</td>
                           {/* 수량 칸 누를 때 행 안 접히게 막음 */}
                           <td className="right" onClick={(event) => event.stopPropagation()}>
                             <div className={`final-qty-input ${changed ? 'changed' : ''}`}><input type="number" min="0" step="1" value={final} disabled={!editable || saving} onChange={(event) => setEdits((current) => ({ ...current, [item.id]: Number(event.target.value) }))} /><span>{item.unit}</span></div>
                             {changed && <small className="changed-label">추천값에서 변경됨</small>}
                           </td>
-                          <td>{item.unit}</td><td><span className="supplier-name"><i />{item.supplier}</span></td>
+                          <td>{item.unit}</td><td>{item.supplier ? <span className="supplier-name"><i />{item.supplier}</span> : '-'}</td>
                           <td><button className="expand-button" aria-label="AI 예측 근거 보기"><Icon name="chevron" size={17} /></button></td>
                         </tr>
                         {expanded && <tr className="prediction-row"><td colSpan={8}>
                           <div className="prediction-panel">
-                            <div className="prediction-panel-title"><span><Icon name="sparkle" size={17} /></span><div><strong>AI 예측 근거</strong><p>{item.name}의 예측 수요는 <b>{item.demand} {item.unit}</b>이에요.</p></div></div>
-                            {item.factors.length === 0 ? <p className="prediction-empty">이 품목은 표시할 근거가 없어요.</p> : (
+                            <div className="prediction-panel-title"><span><Icon name="sparkle" size={17} /></span><div><strong>AI 예측 근거</strong>{item.demand !== null && <p>{item.name}의 예측 수요는 <b>{item.demand} {item.unit}</b>이에요.</p>}</div></div>
+                            {item.reason && <p className="prediction-empty">{item.reason}</p>}
+                            {item.factors.length === 0 ? !item.reason && <p className="prediction-empty">이 품목은 표시할 근거가 없어요.</p> : (
                               <div className="factor-list">{item.factors.map((factor) => (
                                 <div key={factor.label} className={factor.value < 0 ? 'negative' : ''}>
                                   <div className="factor-label"><strong>{factor.label}</strong><span>{factor.value > 0 ? '+' : ''}{factor.value}%</span></div>
@@ -92,7 +100,7 @@ function DraftDetailView({ draftId, onBack, onChanged }: { draftId: number; onBa
                               ))}</div>
                             )}
                             {/* TODO: 실제 공식엔 안전재고, 입고예정도 들어감. 여기 표시랑 계산 안 맞아 보일 수 있음 */}
-                            <div className="prediction-formula"><span>현재고</span><b>{item.stock}</b><Icon name="arrow" size={14} /><span>예측 수요</span><b>{item.demand}</b><Icon name="arrow" size={14} /><span>추천 수량</span><strong>{item.recommended} {item.unit}</strong></div>
+                            {item.stock !== null && item.demand !== null && <div className="prediction-formula"><span>현재고</span><b>{item.stock}</b><Icon name="arrow" size={14} /><span>예측 수요</span><b>{item.demand}</b><Icon name="arrow" size={14} /><span>추천 수량</span><strong>{item.recommended} {item.unit}</strong></div>}
                           </div>
                         </td></tr>}
                       </Fragment>
@@ -103,7 +111,7 @@ function DraftDetailView({ draftId, onBack, onChanged }: { draftId: number; onBa
             </section>
             <div className="draft-bottom-bar">
               {error && <p className="form-error"><Icon name="alert" size={16} />{error}</p>}
-              <div className="draft-total-info"><span>총 예상 발주 금액<small>{changedCount > 0 ? `${changedCount}개 품목 수량 변경됨` : '모든 추천 수량을 확인해주세요'}</small></span><strong>{total.toLocaleString()} <small>원</small></strong></div>
+              <div className="draft-total-info"><span>총 예상 발주 금액<small>{changedCount > 0 ? `${changedCount}개 품목 수량 변경됨` : '모든 추천 수량을 확인해주세요'}</small></span><strong>{formatWon(total)} {total !== null && <small>원</small>}</strong></div>
               {editable
                 ? <div className="draft-decision-buttons"><button disabled={saving} onClick={() => void decide(current, 'rejected')}>반려</button><button disabled={saving || current.items.length === 0} onClick={() => void decide(current, 'approved')}><Icon name="check" size={18} /> {saving ? '처리 중...' : '승인하고 발주하기'}</button></div>
                 : <div className="decision-complete"><Icon name={current.status === 'approved' ? 'check' : 'alert'} size={19} /><span>이 초안은 <strong>{DRAFT_STATUS_LABEL[current.status]}</strong> 처리되었습니다.</span></div>}
@@ -150,9 +158,9 @@ export function DraftsPage({ onChanged }: { onChanged?: () => void }) {
             <section className="draft-cards">
               {visible.length === 0 && <EmptyState icon="draft" title="해당 상태의 초안이 없어요" />}
               {visible.map((draft) => <article key={draft.id} className={`draft-card draft-${DRAFT_STATUS_LABEL[draft.status]}`}>
-                <div className="draft-date"><span>{formatDayOfMonth(draft.targetDate)}</span><p><strong>{formatDate(draft.targetDate)}</strong><small>{formatWeekday(draft.targetDate)} 입고 · {formatRelative(draft.createdAt)} 생성</small></p></div>
+                <div className="draft-date"><span>{formatDayOfMonth(dateOf(draft))}</span><p><strong>{formatDate(dateOf(draft))}</strong><small>{draft.targetDate ? `${formatWeekday(draft.targetDate)} 입고 · ` : ''}{formatRelative(draft.createdAt)} 생성</small></p></div>
                 <div className="draft-card-stat"><span>품목 수</span><strong>{draft.itemCount}<small>개</small></strong></div>
-                <div className="draft-card-stat amount-stat"><span>예상 발주 금액</span><strong>{draft.amount.toLocaleString()}<small>원</small></strong></div>
+                <div className="draft-card-stat amount-stat"><span>예상 발주 금액</span><strong>{formatWon(draft.amount)}{draft.amount !== null && <small>원</small>}</strong></div>
                 <DraftStatusBadge status={draft.status} />
                 <button className="draft-open" onClick={() => setSelectedId(draft.id)}>{draft.status === 'pending' ? '확인하고 승인하기' : '상세 보기'}<Icon name="chevron" size={17} /></button>
               </article>)}

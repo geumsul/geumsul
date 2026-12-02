@@ -1,4 +1,4 @@
-import type { OrderDetail, OrderSummary, ReceiveInput } from '../types';
+import type { OrderDetail, OrderSummary } from '../types';
 import { at, day } from './time';
 import { inventoryMock } from './inventory';
 
@@ -31,7 +31,7 @@ function withTotals(order: OrderDetail): OrderDetail {
   return {
     ...order,
     itemCount: order.items.length,
-    amount: order.items.reduce((sum, item) => sum + item.ordered * item.price, 0),
+    amount: order.items.reduce((sum, item) => sum + item.ordered * (item.price ?? 0), 0),
   };
 }
 
@@ -46,12 +46,12 @@ function findOrder(id: number) {
 export const ordersMock = {
   list: () => orders.map((order) => toSummary(withTotals(order))),
   get: (id: number) => withTotals(findOrder(id)),
-  /** 입고 확인: 받은 수량 기록하고 바로 입고 완료 (MVP는 부분 입고 없음) */
-  receive: (id: number, input: ReceiveInput) => {
+  /** 전량 입고: 발주 수량 그대로 받은 걸로 처리 (MVP는 부분 입고 없음) */
+  receive: (id: number) => {
     const order = findOrder(id);
     if (order.status === 'received') throw new Error('이미 입고 완료된 발주예요.');
     order.items = order.items.map((item) => {
-      const quantity = input.items.find((entry) => entry.orderItemId === item.id)?.quantity ?? item.ordered;
+      const quantity = item.ordered;
       inventoryMock.add(item.name, quantity);
       return { ...item, received: quantity };
     });

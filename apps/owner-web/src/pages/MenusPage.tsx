@@ -7,6 +7,8 @@ import { Icon } from '../components/Icon';
 import { PageHeading } from '../components/PageHeading';
 import { AsyncView, EmptyState, ErrorState, LoadingState } from '../components/StateView';
 
+const priceText = (price: number | null) => (price === null ? '-' : `${price.toLocaleString()}원`);
+
 type RecipeRow = { key: number; itemId: number | ''; quantity: string };
 
 let rowKey = 0; // 레시피 줄 구분용 key
@@ -15,8 +17,8 @@ const newRow = (itemId: number | '' = '', quantity = ''): RecipeRow => ({ key: +
 /** 메뉴 추가·수정 폼. menu 없으면 새로 추가 */
 function MenuEditor({ menu, items, onCancel, onSaved }: { menu: Menu | null; items: Item[]; onCancel: () => void; onSaved: (menu: Menu) => void }) {
   const [name, setName] = useState(menu?.name ?? '');
-  const [category, setCategory] = useState(menu?.category ?? MENU_CATEGORIES[0]);
-  const [price, setPrice] = useState(menu ? String(menu.price) : '');
+  const [category, setCategory] = useState(menu?.category || MENU_CATEGORIES[0]);
+  const [price, setPrice] = useState(menu?.price != null ? String(menu.price) : '');
   const [rows, setRows] = useState<RecipeRow[]>(() => (menu?.recipe.length ? menu.recipe.map((line) => newRow(line.itemId, String(line.quantity))) : [newRow()]));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -34,7 +36,7 @@ function MenuEditor({ menu, items, onCancel, onSaved }: { menu: Menu | null; ite
     const input: MenuInput = {
       name: name.trim(),
       category,
-      price: Number(price),
+      price: price === '' ? null : Number(price), // 비워두면 가격 없음
       recipe: filled.map((row) => ({ itemId: Number(row.itemId), quantity: Number(row.quantity) })),
     };
     setSaving(true);
@@ -54,7 +56,7 @@ function MenuEditor({ menu, items, onCancel, onSaved }: { menu: Menu | null; ite
         <div className="menu-editor-row">
           <label className="panel-field"><span>메뉴명 <em>필수</em></span><input value={name} onChange={(event) => setName(event.target.value)} placeholder="예: 바닐라라떼" required autoFocus /></label>
           <label className="panel-field"><span>분류 <em>필수</em></span><select value={category} onChange={(event) => setCategory(event.target.value)}>{MENU_CATEGORIES.map((value) => <option key={value}>{value}</option>)}</select></label>
-          <label className="panel-field"><span>판매가 <em>필수</em></span><div className="input-unit"><input type="number" min="0" step="100" value={price} onChange={(event) => setPrice(event.target.value)} placeholder="5000" required /><small>원</small></div></label>
+          <label className="panel-field"><span>판매가 <em>선택</em></span><div className="input-unit"><input type="number" min="0" step="100" value={price} onChange={(event) => setPrice(event.target.value)} placeholder="5000" /><small>원</small></div></label>
         </div>
         <div className="recipe-editor">
           <div className="recipe-editor-title"><strong>레시피 (재료 사용량)</strong><span>판매 데이터 올리면 이 양으로 재료 사용량을 계산해요.</span></div>
@@ -78,14 +80,35 @@ function MenuEditor({ menu, items, onCancel, onSaved }: { menu: Menu | null; ite
   );
 }
 
-/** 선택한 메뉴 레시피 보기 */
-function MenuDetail({ menu, onEdit }: { menu: Menu; onEdit: () => void }) {
+/** 선택한 메뉴 레시피 보기. 삭제는 한 번 더 확인함 */
+function MenuDetail({ menu, onEdit, onDeleted }: { menu: Menu; onEdit: () => void; onDeleted: (id: number) => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState('');
+
+  const remove = async () => {
+    setDeleting(true);
+    setError('');
+    try {
+      await menusApi.remove(menu.id);
+      onDeleted(menu.id);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '삭제하지 못했어요.');
+      setDeleting(false);
+    }
+  };
+
   return (
     <section className="menu-detail-card">
       <div className="menu-detail-heading">
-        <div><span className="category-badge">{menu.category}</span><h2>{menu.name}</h2><p>판매가 {menu.price.toLocaleString()}원 · 재료 {menu.recipe.length}개</p></div>
-        <button className="menu-edit-button" onClick={onEdit}>수정</button>
+        <div>{menu.category && <span className="category-badge">{menu.category}</span>}<h2>{menu.name}</h2><p>판매가 {priceText(menu.price)} · 재료 {menu.recipe.length}개</p></div>
+        <div className="menu-detail-actions">
+          {confirming
+            ? <><span>판매 중지할까요?</span><button className="menu-edit-button" disabled={deleting} onClick={() => setConfirming(false)}>취소</button><button className="menu-delete-button" disabled={deleting} onClick={() => void remove()}>{deleting ? '삭제 중...' : '삭제'}</button></>
+            : <><button className="menu-delete-button" onClick={() => setConfirming(true)}>삭제</button><button className="menu-edit-button" onClick={onEdit}>수정</button></>}
+        </div>
       </div>
+      {error && <p className="form-error menu-delete-error"><Icon name="alert" size={16} />{error}</p>}
       {menu.recipe.length === 0 ? <EmptyState icon="coffee" title="레시피가 비어 있어요" description="수정을 눌러 재료 사용량을 넣어주세요." /> : (
         <table className="recipe-table">
           <thead><tr><th>재료</th><th className="right">한 잔당 사용량</th></tr></thead>
@@ -139,8 +162,8 @@ export function MenusPage() {
                     <li key={menu.id}>
                       <button className={mode !== 'new' && selected?.id === menu.id ? 'active' : ''} onClick={() => { setSelectedId(menu.id); setMode('view'); }}>
                         <span className="menu-icon"><Icon name="coffee" size={18} /></span>
-                        <span className="menu-name"><strong>{menu.name}</strong><small>{menu.category} · 재료 {menu.recipe.length}개</small></span>
-                        <span className="menu-price">{menu.price.toLocaleString()}원</span>
+                        <span className="menu-name"><strong>{menu.name}</strong><small>{menu.category ? `${menu.category} · ` : ''}재료 {menu.recipe.length}개</small></span>
+                        <span className="menu-price">{priceText(menu.price)}</span>
                       </button>
                     </li>
                   ))}</ul>
@@ -149,7 +172,8 @@ export function MenusPage() {
               {mode === 'new' ? editor(null)
                 : !selected ? <section className="menu-detail-card"><EmptyState icon="coffee" title="메뉴를 골라주세요" /></section>
                 : mode === 'edit' ? editor(selected)
-                : <MenuDetail menu={selected} onEdit={() => { setSelectedId(selected.id); setMode('edit'); }} />}
+                : <MenuDetail key={selected.id} menu={selected} onEdit={() => { setSelectedId(selected.id); setMode('edit'); }}
+                  onDeleted={(id) => { menus.setData((current) => current.filter((entry) => entry.id !== id)); setSelectedId(null); }} />}
             </div>
           );
         }}

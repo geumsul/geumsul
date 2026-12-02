@@ -11,15 +11,19 @@ const weeklySales = [612000, 548000, 583000, 571000, 604000, 698000, 742000];
 export const dashboardMock = {
   summary: (empty: boolean): DashboardSummary => {
     const todayDraft = draftsMock.list().find((draft) => draft.status === 'pending') ?? null;
+    const shortages = empty ? [] : inventoryMock.list()
+      .filter((item) => item.stock < item.safetyStock)
+      .map(({ itemId, name, detail, stock, safetyStock, unit }) => ({ itemId, name, detail, stock, safetyStock, unit }));
     return {
+      pendingDraftsCount: empty ? 0 : draftsMock.list().filter((draft) => draft.status === 'pending').length,
+      lowStockCount: shortages.length,
+      shortages,
+      todaySalesRevenue: empty ? null : weeklySales[weeklySales.length - 1],
+      unreadAlertsCount: empty ? 0 : 2,
       todayDraft: empty || !todayDraft ? null : { id: todayDraft.id, itemCount: todayDraft.itemCount, amount: todayDraft.amount, status: todayDraft.status },
-      shortages: empty ? [] : inventoryMock.list()
-        .filter((item) => item.stock < item.safetyStock)
-        .map(({ itemId, name, detail, stock, safetyStock, unit }) => ({ itemId, name, detail, stock, safetyStock, unit })),
-      weeklyOrderAmount: empty ? 0 : ordersMock.list().reduce((sum, order) => sum + order.amount, 0),
+      weeklyOrderAmount: empty ? 0 : ordersMock.list().reduce((sum, order) => sum + (order.amount ?? 0), 0),
       weeklyOrderChangeRate: empty ? null : -6.2,
       weeklySales: empty ? [] : weeklySales.map((amount, index) => ({ date: day(index - 6), amount })),
-      weather: null, // 날씨 카드는 MVP에서 숨김
     };
   },
 };

@@ -79,7 +79,8 @@ export function InventoryPage() {
       <AsyncView state={inventory} isEmpty={(list) => list.length === 0}
         empty={<section className="inventory-card"><EmptyState icon="inventory" title="재고 데이터가 없어요" description="품목을 등록하고 입고 처리를 하면 여기에 재고가 보여요." /></section>}>
         {(list) => {
-          const isLow = (item: InventoryItem) => item.stock < item.safetyStock;
+          // 서버가 부족 여부(is_low_stock) 주면 그거 쓰고, 없으면 직접 계산
+          const isLow = (item: InventoryItem) => item.isLow ?? item.stock < item.safetyStock;
           const lowCount = list.filter(isLow).length;
           const filtered = list.filter((item) => item.name.includes(search) && (filter === 'all' || isLow(item)));
           return <>
@@ -102,7 +103,7 @@ export function InventoryPage() {
                     <td>{item.unit}</td>
                     <td className="right">{item.safetyStock.toLocaleString()} {item.unit}</td>
                     <td><StatusBadge tone={low ? 'warning' : 'success'}>{low ? '부족' : '정상'}</StatusBadge></td>
-                    <td className="updated-cell">{formatRelative(item.updatedAt)}</td>
+                    <td className="updated-cell">{item.updatedAt ? formatRelative(item.updatedAt) : '-'}</td>
                     <td><div className="inventory-actions"><button onClick={() => setModal({ item, mode: 'adjust' })}>실사 조정</button><button onClick={() => setModal({ item, mode: 'dispose' })}>폐기</button></div></td>
                   </tr>;
                 })}</tbody>

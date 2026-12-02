@@ -12,6 +12,11 @@ WORKDIR /app
 ARG VITE_API_BASE_URL=http://localhost:8000
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 
+# true: mock 데이터 (기본값, 백엔드 없어도 화면 확인 가능) / false: 실제 백엔드로 요청
+#   docker build --build-arg VITE_USE_MOCK=false .
+ARG VITE_USE_MOCK=true
+ENV VITE_USE_MOCK=${VITE_USE_MOCK}
+
 # package*.json 만 먼저 복사 → 의존성이 안 바뀌면 npm ci 단계는 캐시 재사용
 COPY package.json package-lock.json ./
 RUN npm ci

@@ -73,3 +73,8 @@ export function todayString() {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
+
+/** 금액. 서버에 아직 없는 값(null)은 "-" */
+export function formatWon(value: number | null) {
+  return value === null ? '-' : value.toLocaleString('ko-KR');
+}
