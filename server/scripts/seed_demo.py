@@ -308,6 +308,10 @@ def _seed_sales_and_stock(
     report.add("판매·재고", True)
 
 
+def _demo_explanation(label: str) -> dict:
+    """데모 초안의 근거 (#65 explanation 형식)."""
+    return {"factors": [{"feature": "demo", "label": label, "effect": None}], "cold_start": False}
+
 def _seed_drafts(db: Session, store_id: int, products: dict[str, Product], today: date, report: SeedReport) -> None:
     """발주 1건(ORDERED) + 오늘 발주 초안 1건(PENDING). 초안이 하나라도 있으면 건너뛴다."""
     if db.query(OrderDraft.id).filter(OrderDraft.store_id == store_id).first():
@@ -317,8 +321,7 @@ def _seed_drafts(db: Session, store_id: int, products: dict[str, Product], today
     # 1. 승인된 초안 → ORDERED 발주 (입고 확인 시연용)
     ordered = OrderDraft(store_id=store_id, status="PENDING")
     ordered.items = [
-        OrderDraftItem(product_id=products[name].id, suggested_quantity=qty, predict_reason="데모: 지난 발주")
-        for name, qty in ORDERED_ITEMS.items()
+    OrderDraftItem(product_id=products[name].id, suggested_quantity=qty, explanation=_demo_explanation("데모: 지난 발주"))        for name, qty in ORDERED_ITEMS.items()
     ]
     db.add(ordered)
     db.commit()
@@ -341,8 +344,7 @@ def _seed_drafts(db: Session, store_id: int, products: dict[str, Product], today
         pending.items.append(OrderDraftItem(
             product_id=products[spec["name"]].id,
             suggested_quantity=_ceil_to_pack(need, spec["pack_size"]),
-            predict_reason=reason,
-        ))
+            explanation=_demo_explanation(reason),        ))
     db.add(pending)
     db.commit()
     report.add("발주·초안", True)

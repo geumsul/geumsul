@@ -31,8 +31,8 @@ def test_list_and_detail_include_reason(client):
     item = detail["items"][0]
     assert item["suggested_quantity"] == 10
     assert item["adjusted_quantity"] is None
-    assert item["predict_reason"]
-
+    assert item["explanation"]["factors"]           # predict_reason → explanation (#65)
+    assert item["explanation"]["cold_start"] is False
 
 def test_list_status_filter(client):
     headers = owner_with_store(client)

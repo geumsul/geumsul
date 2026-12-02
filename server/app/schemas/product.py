@@ -18,6 +18,7 @@ class ProductBase(BaseModel):
     pack_size: Optional[PackSize] = None                # 묶음 1개에 든 기본 단위 수량
     safety_stock: Quantity = Field(default=Decimal("0"), ge=0)  # 안전재고 (기본값은 검증을 안 거치므로 Decimal 로)
     lead_time: int = Field(default=1, ge=0)             # 리드타임(일)
+    order_cycle_days: int = Field(default=1, ge=1, le=365)  # 발주주기(일) — 며칠마다 발주하는지 (#65)
     expiration_date: Optional[int] = Field(default=None, ge=0)  # 유통기한(일)
     supplier_id: Optional[int] = None                   # 거래처
 
@@ -34,6 +35,7 @@ class ProductUpdate(BaseModel):
     pack_size: Optional[PackSize] = None
     safety_stock: Optional[Quantity] = Field(default=None, ge=0)
     lead_time: Optional[int] = Field(default=None, ge=0)
+    order_cycle_days: Optional[int] = Field(default=None, ge=1, le=365)
     expiration_date: Optional[int] = Field(default=None, ge=0)
     supplier_id: Optional[int] = None
 

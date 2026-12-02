@@ -101,8 +101,7 @@ def test_seed_stock_orders_and_dashboard(client, db):
     assert sorted(d["status"] for d in drafts) == ["APPROVED", "PENDING"]
     pending = next(d for d in drafts if d["status"] == "PENDING")
     assert {i["product_name"] for i in pending["items"]} == {row["product_name"] for row in low}
-    assert all(i["predict_reason"] for i in pending["items"])
-
+    assert all(i["explanation"]["factors"] for i in pending["items"])
     orders = client.get("/api/v1/orders/", headers=headers).json()
     assert len(orders) == 1 and orders[0]["status"] == "ORDERED" and orders[0]["total_amount"]
 

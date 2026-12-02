@@ -9,15 +9,33 @@ from app.schemas.common import Quantity
 DraftStatus = Literal["PENDING", "APPROVED", "REJECTED"]
 
 
+class ExplanationFactor(BaseModel):
+    feature: str                    # 요인 키 (예: "forecast_demand", "menu:아메리카노", "current_stock")
+    label: str                      # 화면에 보여줄 설명 (예: "아메리카노 예측 120잔")
+    effect: Optional[float] = None  # 추천 수량에 준 영향 (+ 늘림 / - 줄임, 재료 단위)
+
+
+class Explanation(BaseModel):
+    """예측 근거 (#65, predict_reason 대체)."""
+    factors: List[ExplanationFactor] = []
+    cold_start: bool = False        # 판매 이력이 부족해 대체 방식으로 예측한 메뉴가 섞였으면 true
+
+
 class OrderDraftItemResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     draft_id: int
     product_id: int
-    suggested_quantity: Quantity                    # AI 추천 수량
+    suggested_quantity: Quantity                    # 추천 수량
     adjusted_quantity: Optional[Quantity] = None    # 사장님 수정 수량 (수정 안 했으면 null)
-    predict_reason: Optional[str] = None       # AI 예측 근거
+
+    # ---- 계산 근거 (#65) ----
+    forecast_qty: Optional[Quantity] = None    # 기간 내 예측 재료 수요
+    current_stock: Optional[Quantity] = None   # 현재 재고 (초안 만들 때)
+    incoming_qty: Optional[Quantity] = None    # 입고 예정
+    safety_stock: Optional[Quantity] = None    # 안전재고 (초안 만들 때)
+    explanation: Optional[Explanation] = None  # 예측 근거 (predict_reason 대체)
 
     # ---- 프론트 표시용 (#54) ----
     quantity: Optional[Quantity] = None        # 최종 수량 (수정값, 없으면 추천값)

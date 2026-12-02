@@ -124,7 +124,8 @@ class OrderDraftService:
             db.query(Product)
             .filter(Product.store_id == store_id, Product.is_active.is_(True))
             .order_by(Product.id)
-            .first()        )
+            .first()
+        )
         if not product:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="매장에 등록된 품목이 없습니다.")
 
@@ -136,8 +137,10 @@ class OrderDraftService:
             draft_id=draft.id,
             product_id=product.id,
             suggested_quantity=10,
-            predict_reason="내일 기온 하락으로 국물류 재료 수요 증가 예상",
-        )
+            explanation={
+                "factors": [{"feature": "dummy", "label": "테스트용 더미 초안 (예측값 아님)", "effect": None}],
+                "cold_start": False,
+            },        )
         db.add(item)
         db.commit()
         return {"message": "테스트용 발주 초안이 생성되었습니다!", "draft_id": draft.id, "item_id": item.id}

@@ -87,7 +87,11 @@ def draft_item_view(item: OrderDraftItem, products: dict[int, dict]) -> dict:
         "suggested_quantity": item.suggested_quantity,
         "adjusted_quantity": item.adjusted_quantity,
         "quantity": quantity,
-        "predict_reason": item.predict_reason,
+        "forecast_qty": item.forecast_qty,
+        "current_stock": item.current_stock,
+        "incoming_qty": item.incoming_qty,
+        "safety_stock": item.safety_stock,
+        "explanation": item.explanation,
         **_product_fields(item.product_id, quantity, products),
     }
 

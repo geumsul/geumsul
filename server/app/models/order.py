@@ -10,9 +10,11 @@ class Order(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     store_id = Column(Integer, ForeignKey("stores.id", ondelete="RESTRICT"), index=True, nullable=False)
-    # 어느 초안을 승인해서 만들어진 발주인지 (unique → 한 초안으로 발주가 두 번 생기지 않음)
+    # 어느 초안을 승인해서 만들어진 발주인지.
+    # #65부터 승인 시 거래처별로 발주를 나누므로 초안 1개 → 발주 여러 건 (unique 아님).
+    # 중복 승인은 초안 상태(PENDING → APPROVED)로 막는다.
     draft_id = Column(
-        Integer, ForeignKey("order_drafts.id", ondelete="SET NULL"), unique=True, index=True, nullable=True
+        Integer, ForeignKey("order_drafts.id", ondelete="SET NULL"), index=True, nullable=True
     )
     status = Column(String, default="ORDERED")  # ORDERED(발주완료), DELIVERED(입고완료)
     created_at = Column(DateTime(timezone=True), default=func.now())
