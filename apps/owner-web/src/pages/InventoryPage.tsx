@@ -20,7 +20,7 @@ function InventoryModal({ item, mode, onClose, onSaved }: { item: InventoryItem;
     setSaving(true);
     setError('');
     try {
-      onSaved(await inventoryApi.change({ itemId: item.itemId, mode, quantity: Number(quantity), memo }));
+      onSaved(await inventoryApi.change({ itemId: item.itemId, currentStock: item.stock, mode, quantity: Number(quantity), memo }));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '저장하지 못했어요.');
       setSaving(false);
@@ -79,7 +79,8 @@ export function InventoryPage() {
       <AsyncView state={inventory} isEmpty={(list) => list.length === 0}
         empty={<section className="inventory-card"><EmptyState icon="inventory" title="재고 데이터가 없어요" description="품목을 등록하고 입고 처리를 하면 여기에 재고가 보여요." /></section>}>
         {(list) => {
-          const isLow = (item: InventoryItem) => item.stock < item.safetyStock;
+          // 서버가 부족 여부(is_low_stock) 주면 그거 쓰고, 없으면 직접 계산
+          const isLow = (item: InventoryItem) => item.isLow ?? item.stock < item.safetyStock;
           const lowCount = list.filter(isLow).length;
           const filtered = list.filter((item) => item.name.includes(search) && (filter === 'all' || isLow(item)));
           return <>

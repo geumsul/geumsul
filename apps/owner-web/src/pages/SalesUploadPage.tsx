@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { salesApi } from '../api';
+import { FEATURES, salesApi } from '../api';
 import type { SalesUploadResult } from '../types';
 import { useAsync } from '../hooks/useAsync';
 import { formatDateTime } from '../utils/format';
@@ -24,21 +24,24 @@ function UploadResult({ result }: { result: SalesUploadResult }) {
     <section className="upload-result-card">
       <div className="result-heading">
         <div><span className="result-file-icon"><Icon name="items" size={22} /></span><div><h2>업로드 결과</h2><p>{result.fileName} · 방금 전</p></div></div>
-        <StatusBadge tone={result.failed ? 'warning' : 'success'}>{result.failed ? '일부 확인 필요' : '모두 성공'}</StatusBadge>
+        <StatusBadge tone={result.rejected ? 'warning' : 'success'}>{result.rejected ? '업로드 실패' : '모두 저장됨'}</StatusBadge>
       </div>
       <div className="result-summary">
         <div><span className="summary-icon total-icon"><Icon name="items" size={20} /></span><p>전체 행<strong>{result.total} <small>건</small></strong></p></div>
-        <div><span className="summary-icon success-icon"><Icon name="check" size={20} /></span><p>성공<strong>{result.success} <small>건</small></strong></p></div>
-        <div><span className="summary-icon failure-icon"><Icon name="alert" size={20} /></span><p>실패<strong>{result.failed} <small>건</small></strong></p></div>
+        <div><span className="summary-icon success-icon"><Icon name="check" size={20} /></span><p>저장됨<strong>{result.success} <small>건</small></strong></p></div>
+        <div><span className="summary-icon failure-icon"><Icon name="alert" size={20} /></span><p>오류 행<strong>{result.failed} <small>건</small></strong></p></div>
       </div>
+      {result.rejected && (
+        <p className="upload-rejected-note"><Icon name="alert" size={16} />한 줄이라도 틀리면 파일 전체가 저장되지 않아요. 아래 행을 고친 뒤 파일을 다시 올려주세요.</p>
+      )}
       {result.failures.length > 0 && (
         <div className="failure-box">
-          <div className="failure-title"><div><Icon name="alert" size={17} /><strong>확인이 필요한 행</strong><span>{result.failures.length}건</span></div><p>실패한 행을 수정한 뒤 다시 업로드해주세요.</p></div>
+          <div className="failure-title"><div><Icon name="alert" size={17} /><strong>고쳐야 할 행</strong><span>{result.failures.length}건</span></div><p>엑셀이나 메모장에서 이 행들을 고치고 파일 전체를 다시 올려주세요.</p></div>
           <table className="failure-table">
             <thead><tr><th>행 번호</th><th>입력 내용</th><th>실패 사유</th></tr></thead>
             <tbody>
               {result.failures.map((failure) => (
-                <tr key={failure.row}><td><strong>{failure.row}행</strong></td><td>{failure.content || '(빈 값)'}</td><td><span>{failure.reason}</span><small>{failure.hint}</small></td></tr>
+                <tr key={failure.row}><td><strong>{failure.row}행</strong></td><td>{failure.content || '(빈 값)'}</td><td><span>{failure.reason}</span>{failure.hint && <small>{failure.hint}</small>}</td></tr>
               ))}
             </tbody>
           </table>
@@ -118,13 +121,14 @@ export function SalesUploadPage() {
 
       {result && <UploadResult result={result} />}
 
-      <section className="upload-history-card">
+      {/* 업로드 이력은 서버 API 생기면 보여줌 (#54) */}
+      {FEATURES.salesHistory && <section className="upload-history-card">
         <div className="history-heading"><div><h2>최근 업로드 이력</h2><p>최근 30일간 업로드한 판매 데이터예요.</p></div></div>
         <AsyncView state={history} isEmpty={(list) => list.length === 0}
           empty={<EmptyState icon="upload" title="아직 올린 판매 데이터가 없어요" description="CSV 양식을 받아서 첫 메뉴 판매 데이터를 올려보세요." />}>
           {(list) => (
             <table className="history-table">
-              <thead><tr><th>업로드 일시</th><th>파일명</th><th className="right">전체 행</th><th className="right">성공</th><th className="right">실패</th><th>처리 상태</th></tr></thead>
+              <thead><tr><th>업로드 일시</th><th>파일명</th><th className="right">전체 행</th><th className="right">저장됨</th><th className="right">오류 행</th><th>처리 상태</th></tr></thead>
               <tbody>{list.map((entry) => (
                 <tr key={entry.id}>
                   <td>{formatDateTime(entry.uploadedAt)}</td>
@@ -132,13 +136,13 @@ export function SalesUploadPage() {
                   <td className="right">{entry.total}건</td>
                   <td className="right success-number">{entry.success}건</td>
                   <td className={`right ${entry.failed ? 'failure-number' : ''}`}>{entry.failed}건</td>
-                  <td><StatusBadge tone={entry.failed ? 'warning' : 'success'}>{entry.failed ? '일부 실패' : '완료'}</StatusBadge></td>
+                  <td><StatusBadge tone={entry.rejected || entry.failed ? 'warning' : 'success'}>{entry.rejected || entry.failed ? '업로드 실패' : '완료'}</StatusBadge></td>
                 </tr>
               ))}</tbody>
             </table>
           )}
         </AsyncView>
-      </section>
+      </section>}
     </div>
   );
 }

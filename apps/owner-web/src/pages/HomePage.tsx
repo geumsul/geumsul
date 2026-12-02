@@ -1,7 +1,7 @@
 import { dashboardApi } from '../api';
 import type { DashboardSummary, User } from '../types';
 import { useAsync } from '../hooks/useAsync';
-import { formatDate, formatManwon, formatNumber, formatShortDay, formatWeekday, todayString } from '../utils/format';
+import { formatDate, formatManwon, formatNumber, formatShortDay, formatWeekday, formatWon, todayString } from '../utils/format';
 import { Icon } from '../components/Icon';
 import { StatusBadge } from '../components/StatusBadge';
 import { AsyncView, EmptyState } from '../components/StateView';
@@ -48,17 +48,19 @@ export function HomePage({ user, onNavigate }: { user: User | null; onNavigate: 
           </section>
           <section className="home-metrics">
             <article className="home-metric draft-metric">
-              <div className="home-metric-top"><span className="home-metric-icon"><Icon name="draft" size={23} /></span>{data.todayDraft && <StatusBadge tone="warning">대기 중</StatusBadge>}</div>
+              <div className="home-metric-top"><span className="home-metric-icon"><Icon name="draft" size={23} /></span>{(data.todayDraft || data.pendingDraftsCount > 0) && <StatusBadge tone="warning">대기 중</StatusBadge>}</div>
               <p>오늘의 발주 초안</p>
               {data.todayDraft
-                ? <div className="home-metric-value"><strong>{data.todayDraft.itemCount}</strong><small>개 품목</small><span>예상 {formatNumber(data.todayDraft.amount)}원</span></div>
-                : <div className="home-metric-value"><strong>-</strong><small>확인할 초안 없음</small></div>}
-              <button onClick={() => onNavigate('drafts')}>{data.todayDraft ? '확인하러 가기' : '초안 목록 보기'} <Icon name="arrow" size={16} /></button>
+                ? <div className="home-metric-value"><strong>{data.todayDraft.itemCount}</strong><small>개 품목</small>{data.todayDraft.amount !== null && <span>예상 {formatWon(data.todayDraft.amount)}원</span>}</div>
+                : data.pendingDraftsCount > 0
+                  ? <div className="home-metric-value"><strong>{data.pendingDraftsCount}</strong><small>건 확인 필요</small></div>
+                  : <div className="home-metric-value"><strong>-</strong><small>확인할 초안 없음</small></div>}
+              <button onClick={() => onNavigate('drafts')}>{data.todayDraft || data.pendingDraftsCount > 0 ? '확인하러 가기' : '초안 목록 보기'} <Icon name="arrow" size={16} /></button>
             </article>
             <article className="home-metric shortage-metric">
-              <div className="home-metric-top"><span className="home-metric-icon"><Icon name="alert" size={23} /></span>{data.shortages.length > 0 && <small>확인 필요</small>}</div>
+              <div className="home-metric-top"><span className="home-metric-icon"><Icon name="alert" size={23} /></span>{data.lowStockCount > 0 && <small>확인 필요</small>}</div>
               <p>재고 부족 품목</p>
-              <div className="home-metric-value"><strong>{data.shortages.length}</strong><small>개</small><span>안전재고 미만</span></div>
+              <div className="home-metric-value"><strong>{data.lowStockCount}</strong><small>개</small><span>안전재고 미만</span></div>
               <button onClick={() => onNavigate('inventory')}>재고 확인하기 <Icon name="chevron" size={15} /></button>
             </article>
             <article className="home-metric weekly-cost-metric">
@@ -76,7 +78,7 @@ export function HomePage({ user, onNavigate }: { user: User | null; onNavigate: 
                   {data.shortages.map((item) => <div key={item.itemId}>
                     <span className="shortage-item-icon">{item.name.slice(0, 1)}</span>
                     <div className="shortage-item-name"><strong>{item.name}</strong><small>{item.detail}</small></div>
-                    <div className="shortage-level"><span><small>현재 {formatNumber(item.stock)}{item.unit}</small><b>안전재고 {formatNumber(item.safetyStock)}{item.unit}</b></span><div><i style={{ width: `${Math.min(100, (item.stock / item.safetyStock) * 100)}%` }} /></div></div>
+                    <div className="shortage-level"><span><small>현재 {formatNumber(item.stock)}{item.unit}</small><b>안전재고 {formatNumber(item.safetyStock)}{item.unit}</b></span><div><i style={{ width: `${item.safetyStock > 0 ? Math.min(100, (item.stock / item.safetyStock) * 100) : 0}%` }} /></div></div>
                     <StatusBadge tone="warning">부족</StatusBadge>
                   </div>)}
                 </div>
@@ -84,8 +86,10 @@ export function HomePage({ user, onNavigate }: { user: User | null; onNavigate: 
               </>}
             </article>
             <article className="home-section-card sales-trend-card">
-              <div className="home-card-heading"><div><h2>최근 7일 판매 추이</h2><p>일별 총 판매 금액을 보여드려요.</p></div>{data.weeklySales.length > 0 && <div className="sales-trend-total"><span>7일 총 판매</span><strong>{formatNumber(Math.round(salesTotal / 10000))}<small>만원</small></strong></div>}</div>
-              {data.weeklySales.length === 0
+              <div className="home-card-heading"><div><h2>{data.weeklySales.length > 0 ? '최근 7일 판매 추이' : '판매 현황'}</h2><p>{data.weeklySales.length > 0 ? '일별 총 판매 금액을 보여드려요.' : '올린 판매 데이터 기준이에요.'}</p></div>{data.weeklySales.length > 0 && <div className="sales-trend-total"><span>7일 총 판매</span><strong>{formatNumber(Math.round(salesTotal / 10000))}<small>만원</small></strong></div>}</div>
+              {data.weeklySales.length === 0 && data.todaySalesRevenue !== null
+                ? <EmptyState icon="check" title={`오늘 판매 금액 ${formatNumber(data.todaySalesRevenue)}원`} description="일별 추이 그래프는 준비 중이에요." />
+                : data.weeklySales.length === 0
                 ? <EmptyState icon="upload" title="판매 데이터가 없어요" description="판매 데이터를 올리면 추이 그래프가 보여요." action={<button type="button" onClick={() => onNavigate('sales')}>판매 데이터 올리기</button>} />
                 : <><div className="trend-summary"><span><i /> 일별 판매 금액</span></div><SalesLineChart sales={data.weeklySales} /></>}
             </article>

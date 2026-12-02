@@ -1,5 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { itemsApi, type ItemOptions } from '../api';
+import { FEATURES, itemsApi, type ItemOptions } from '../api';
+
+// 카테고리·묶음 단위는 서버에 아직 없음 (#30). 생기면 FEATURES에서 켜짐
+const SHOW_CATEGORY = FEATURES.itemCategoryBundle;
 import type { Item, ItemInput } from '../types';
 import { useAsync } from '../hooks/useAsync';
 import { Icon } from '../components/Icon';
@@ -17,9 +20,9 @@ function ItemAddPanel({ onClose, onSaved }: { onClose: () => void; onSaved: (ite
     const data = new FormData(event.currentTarget);
     const input: ItemInput = {
       name: String(data.get('itemName')),
-      category: String(data.get('category')),
+      category: String(data.get('category') ?? ''),
       unit: String(data.get('unit')),
-      bundle: String(data.get('bundle')),
+      bundle: String(data.get('bundle') ?? ''),
       safetyStock: Number(data.get('safetyStock')),
       leadTimeDays: Number(data.get('leadTime')),
       supplier: String(data.get('supplier')),
@@ -47,19 +50,19 @@ function ItemAddPanel({ onClose, onSaved }: { onClose: () => void; onSaved: (ite
             <div className="panel-form-body">
               <label className="panel-field"><span>품목명 <em>필수</em></span><input name="itemName" placeholder="예: 연유" required autoFocus /></label>
               {/* TODO: 카테고리 필수인지 아직 안 정해짐. 선택으로 바뀌면 required 빼기 */}
-              <label className="panel-field"><span>카테고리 <em>필수</em></span>
+              {SHOW_CATEGORY && <label className="panel-field"><span>카테고리 <em>필수</em></span>
                 <select name="category" defaultValue="" required>
                   <option value="" disabled>카테고리를 선택해주세요</option>
                   {options.data.categories.map((category) => <option key={category}>{category}</option>)}
                 </select>
-              </label>
+              </label>}
               <div className="panel-field-row">
                 <label className="panel-field"><span>기본 단위 <em>필수</em></span>
                   <select name="unit" defaultValue={options.data.units[0]}>{options.data.units.map((unit) => <option key={unit}>{unit}</option>)}</select>
                 </label>
                 <label className="panel-field"><span>안전재고 <em>필수</em></span><div className="input-unit"><input name="safetyStock" type="number" min="0" defaultValue="5" required /><small>기본 단위</small></div></label>
               </div>
-              <label className="panel-field"><span>묶음 단위</span><input name="bundle" placeholder="예: 1팩 = 1,000ml" /><small>거래처에서 주문하는 포장 단위를 입력해주세요.</small></label>
+              {SHOW_CATEGORY && <label className="panel-field"><span>묶음 단위</span><input name="bundle" placeholder="예: 1팩 = 1,000ml" /><small>거래처에서 주문하는 포장 단위를 입력해주세요.</small></label>}
               <label className="panel-field"><span>리드타임 <em>필수</em></span><div className="input-unit"><input name="leadTime" type="number" min="0" defaultValue="1" required /><small>일</small></div><small>주문 후 입고까지 걸리는 기간이에요.</small></label>
               <label className="panel-field"><span>거래처 <em>필수</em></span>
                 <select name="supplier" defaultValue="" required>
@@ -98,21 +101,21 @@ export function ItemsPage() {
             return <>
               <div className="item-toolbar">
                 <div><h2>등록 품목</h2><span>총 {list.length}개</span></div>
-                <label className="item-search"><Icon name="search" size={19} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="품목명, 카테고리, 거래처 검색" />{search && <button onClick={() => setSearch('')} aria-label="검색어 지우기"><Icon name="close" size={15} /></button>}</label>
+                <label className="item-search"><Icon name="search" size={19} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={SHOW_CATEGORY ? '품목명, 카테고리, 거래처 검색' : '품목명, 거래처 검색'} />{search && <button onClick={() => setSearch('')} aria-label="검색어 지우기"><Icon name="close" size={15} /></button>}</label>
               </div>
               <div className="items-table-wrap">
                 <table className="items-table">
-                  <thead><tr><th>품목명</th><th>카테고리</th><th>단위</th><th>묶음 단위</th><th className="right">안전재고</th><th className="right">리드타임</th><th>거래처</th><th aria-label="관리" /></tr></thead>
+                  <thead><tr><th>품목명</th>{SHOW_CATEGORY && <th>카테고리</th>}<th>단위</th>{SHOW_CATEGORY && <th>묶음 단위</th>}<th className="right">안전재고</th><th className="right">리드타임</th><th>거래처</th><th aria-label="관리" /></tr></thead>
                   <tbody>
                     {filtered.map((item) => (
                       <tr key={item.id}>
                         <td><div className="managed-name"><span>{item.name.slice(0, 1)}</span><strong>{item.name}</strong></div></td>
-                        <td><span className="category-badge">{item.category}</span></td>
+                        {SHOW_CATEGORY && <td><span className="category-badge">{item.category}</span></td>}
                         <td><strong>{item.unit}</strong></td>
-                        <td>{item.bundle || '-'}</td>
+                        {SHOW_CATEGORY && <td>{item.bundle || '-'}</td>}
                         <td className="right"><strong>{item.safetyStock.toLocaleString()} {item.unit}</strong></td>
                         <td className="right">{item.leadTimeDays}일</td>
-                        <td><span className="supplier-name"><i />{item.supplier}</span></td>
+                        <td>{item.supplier ? <span className="supplier-name"><i />{item.supplier}</span> : '-'}</td>
                         {/* TODO: ••• 버튼 기능 없음. 수정/삭제 메뉴 만들기 */}
                         <td><button className="more-button" aria-label={`${item.name} 관리`}>•••</button></td>
                       </tr>

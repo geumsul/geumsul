@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { draftsApi } from '../api';
+import { alertsApi, draftsApi } from '../api';
 import type { Store, User } from '../types';
 import { useAsync } from '../hooks/useAsync';
 import { Icon, type IconName } from '../components/Icon';
@@ -39,6 +39,9 @@ export function DashboardLayout({ user, store, initialPage = 'home', onStoreChan
   // 대기 중인 초안 개수 (메뉴 배지). 화면 바뀌거나 초안 승인/반려하면 다시 확인함
   const drafts = useAsync(() => draftsApi.list(), [page]);
   const pendingCount = drafts.data?.filter((draft) => draft.status === 'pending').length ?? 0;
+  // 안 읽은 알림 개수 (종 배지). 실패해도 화면엔 영향 없게 배지만 안 보임
+  const alerts = useAsync(() => alertsApi.unreadCount(), [page]);
+  const unread = alerts.data ?? 0;
 
   return (
     <div className="app-shell">
@@ -67,13 +70,13 @@ export function DashboardLayout({ user, store, initialPage = 'home', onStoreChan
 
       <main className="main-area">
         <header className="topbar">
-          {/* TODO: 매장 선택, 알림은 모양만 있음 */}
+          {/* TODO: 매장 선택은 모양만 있음. 알림은 개수 배지만 (목록 화면은 아직 없음) */}
           <div className="store-selector">
             <span className="store-avatar">{store.name.slice(0, 1)}</span>
             <div><small>현재 매장</small><strong>{store.name}</strong></div>
           </div>
           <div className="header-actions">
-            <button className="notification" aria-label="알림"><Icon name="bell" /></button>
+            <button className="notification" aria-label={unread > 0 ? `안 읽은 알림 ${unread}개` : '알림'}><Icon name="bell" />{unread > 0 && <em className="notification-count">{unread > 99 ? '99+' : unread}</em>}</button>
             <div className="divider" />
             <div className="profile"><span>{user?.name.slice(0, 1) ?? '?'}</span><div><strong>{user ? `${user.name}님` : ''}</strong><small>사장님</small></div></div>
             <button className="logout-button" onClick={onLogout}><Icon name="logout" size={17} /> 로그아웃</button>

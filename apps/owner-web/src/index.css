@@ -407,3 +407,17 @@ td { height: 66px; padding: 0 20px; border-top: 1px solid #edf0f3; color: #4e5a6
 /* 홈 재고 부족 목록: 카페 품목 이름이 길어서 칸 넓힘 */
 .shortage-item-name { width: 128px; flex: none; }
 .shortage-item-name small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 메뉴 삭제 (#53) */
+.menu-detail-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.menu-detail-actions > span { color: #5d6877; font-size: 13px; font-weight: 600; }
+.menu-delete-button { height: 36px; padding: 0 16px; border: 1px solid #f1c7c7; border-radius: 7px; color: #c43d3d; font-size: 13px; font-weight: 700; background: #fff; }
+.menu-delete-button:hover:not(:disabled) { border-color: #c43d3d; background: #fff5f5; }
+.menu-delete-button:disabled, .menu-edit-button:disabled { opacity: .6; cursor: default; }
+.menu-delete-error { margin: 0 22px 12px; }
+
+/* 상단 알림 배지 (#53) */
+.notification-count { position: absolute; top: -7px; right: -9px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: #e5484d; color: #fff; font-size: 10px; font-weight: 800; font-style: normal; line-height: 17px; text-align: center; }
+
+/* CSV 전체 실패 안내 (#53) */
+.upload-rejected-note { display: flex; align-items: center; gap: 8px; margin: 0 0 16px; padding: 12px 14px; border: 1px solid #f6d8a8; border-radius: 8px; background: #fff8ec; color: #8a5300; font-size: 13px; font-weight: 600; }
