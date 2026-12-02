@@ -27,9 +27,10 @@ export type StoreInput = { name: string; address: string };
 export type Item = {
   id: number;
   name: string;
-  category: string;
-  unit: string;
-  bundle: string; // TODO: 묶음 단위 숫자(pack_size)로 받아야 함
+  category: string; // 화면 이름 (예: 원두). 없으면 ''
+  unit: string; // 화면 이름 (예: g, 개)
+  packSize: number | null; // 묶음 1개에 든 기본 단위 수량 (예: 우유 1팩 = 1000 ml). 없으면 기본 단위 1개로 계산
+  unitPrice: number | null; // 묶음 1개 가격 (원). 발주 금액 계산에 씀
   safetyStock: number;
   leadTimeDays: number;
   supplier: string;
@@ -46,7 +47,7 @@ export type InventoryItem = {
   stock: number;
   unit: string;
   safetyStock: number;
-  updatedAt: string; // ISO 시각
+  updatedAt: string | null; // ISO 시각. 재고가 한 번도 바뀐 적 없으면 null
   isLow?: boolean; // 서버가 주는 재고 부족 여부 (is_low_stock). 없으면 화면에서 stock < safetyStock으로 계산
 };
 
@@ -54,9 +55,8 @@ export type InventoryChangeMode = 'adjust' | 'dispose';
 
 export type InventoryChange = {
   itemId: number;
-  currentStock: number; // 서버는 증감량(amount)을 받아서, 실사 수량 - 현재고로 계산할 때 씀
   mode: InventoryChangeMode;
-  quantity: number;
+  quantity: number; // 실사: 실제로 센 수량 / 폐기: 폐기할 수량
   memo: string;
 };
 
@@ -74,7 +74,7 @@ export type RecipeLine = {
 export type Menu = {
   id: number;
   name: string;
-  category: string; // 서버에 아직 없음 (#57). 없으면 ''
+  category: string; // 분류 (커피/논커피/디저트). 없으면 ''
   price: number | null; // 서버는 가격 비워둘 수 있음. null이면 화면에 "-"
   recipe: RecipeLine[];
 };
@@ -117,7 +117,7 @@ export type DraftSummary = {
   targetDate: string | null; // 입고 예정일 (YYYY-MM-DD). 서버엔 아직 없음 → 생성일로 보여줌
   createdAt: string;
   itemCount: number;
-  amount: number | null; // 서버에 단가 없어서 아직 계산 못 함 (#54) → "-"
+  amount: number | null; // 합계 금액. 단가 있는 품목이 하나도 없으면 null → "-"
   status: DraftStatus;
 };
 
@@ -137,7 +137,8 @@ export type DraftItem = {
   final: number; // 사장님이 고친 최종 수량
   unit: string;
   supplier: string;
-  price: number | null; // 단가. 서버에 아직 없음 (#54)
+  price: number | null; // 단가 (묶음 1개 가격). 없으면 null
+  packSize?: number | null; // 묶음 1개에 든 기본 단위 수량. 없으면 price를 기본 단위 1개 가격으로 봄 (서버와 같은 계산)
   factors: DraftFactor[]; // TODO: AI 쪽 JSON 구조 나오면 맞추기
   reason?: string; // 서버 predict_reason (AI 예측 근거 글)
 };
@@ -152,9 +153,9 @@ export type OrderStatus = 'ordered' | 'received';
 export type OrderSummary = {
   id: number;
   orderedAt: string;
-  supplier: string; // 서버에 아직 없음 → ''
+  supplier: string; // 품목 거래처. 여러 곳이면 "A 외 n곳", 없으면 ''
   itemCount: number | null;
-  amount: number | null; // 서버에 아직 없음 (#54) → "-"
+  amount: number | null; // 합계 금액. 단가 없으면 null → "-"
   status: OrderStatus;
   expectedDate: string | null; // YYYY-MM-DD. 서버에 아직 없음
 };
@@ -175,12 +176,12 @@ export type OrderDetail = OrderSummary & { items: OrderItem[] };
 
 export type DashboardSummary = {
   pendingDraftsCount: number; // 확인할(대기) 초안 개수
-  todayDraft: { id: number; itemCount: number; amount: number | null; status: DraftStatus } | null; // 서버엔 없음 (mock만)
+  todayDraft: { id: number; itemCount: number; amount: number | null; status: DraftStatus } | null; // 오늘 만든 초안. 없으면 null
   lowStockCount: number;
   shortages: { itemId: number; name: string; detail: string; stock: number; safetyStock: number; unit: string }[];
-  weeklyOrderAmount: number;
-  weeklyOrderChangeRate: number | null; // 지난주 대비 %. 서버엔 없음
+  weeklyOrderAmount: number | null; // 단가 있는 품목이 없어서 계산 못 하면 null → "-"
+  weeklyOrderChangeRate: number | null; // 지난주 대비 %. 비교 못 하면 null
   todaySalesRevenue: number | null; // 오늘 판매 금액
-  weeklySales: { date: string; amount: number }[]; // 서버엔 없음 → 빈 배열
+  weeklySales: { date: string; amount: number }[]; // 최근 7일 일별 매출
   unreadAlertsCount: number;
 };

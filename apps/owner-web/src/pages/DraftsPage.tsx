@@ -51,8 +51,9 @@ function DraftDetailView({ draftId, onBack, onChanged }: { draftId: number; onBa
         {(current) => {
           const editable = current.status === 'pending';
           const finalOf = (itemId: number, saved: number) => edits[itemId] ?? saved;
-          // 단가 없는 품목 있으면(서버 #54 전) 금액 "-"
-          const total = current.items.some((item) => item.price === null) ? null : current.items.reduce((sum, item) => sum + finalOf(item.id, item.final) * (item.price ?? 0), 0);
+          // 금액 = 최종 수량 ÷ 묶음 단위 × 묶음 단가 (서버 계산과 같음). 단가 있는 품목만 더하고, 하나도 없으면 "-"
+          const amounts = current.items.flatMap((item) => (item.price === null ? [] : [Math.round((finalOf(item.id, item.final) / (item.packSize || 1)) * item.price)]));
+          const total = amounts.length ? amounts.reduce((sum, amount) => sum + amount, 0) : null;
           const changedCount = current.items.filter((item) => finalOf(item.id, item.final) !== item.recommended).length;
           return <>
             <div className="draft-title-line">

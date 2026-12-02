@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { FEATURES, itemsApi, menusApi } from '../api';
+import { itemsApi, menusApi } from '../api';
 import type { Item, Menu, MenuInput } from '../types';
 import { useAsync } from '../hooks/useAsync';
 import { MENU_CATEGORIES } from '../constants';
@@ -7,8 +7,6 @@ import { Icon } from '../components/Icon';
 import { PageHeading } from '../components/PageHeading';
 import { AsyncView, EmptyState, ErrorState, LoadingState } from '../components/StateView';
 
-// 메뉴 분류는 서버에 아직 없음 (#57). 생기면 FEATURES에서 켜짐
-const SHOW_CATEGORY = FEATURES.menuCategory;
 const priceText = (price: number | null) => (price === null ? '-' : `${price.toLocaleString()}원`);
 
 type RecipeRow = { key: number; itemId: number | ''; quantity: string };
@@ -19,7 +17,7 @@ const newRow = (itemId: number | '' = '', quantity = ''): RecipeRow => ({ key: +
 /** 메뉴 추가·수정 폼. menu 없으면 새로 추가 */
 function MenuEditor({ menu, items, onCancel, onSaved }: { menu: Menu | null; items: Item[]; onCancel: () => void; onSaved: (menu: Menu) => void }) {
   const [name, setName] = useState(menu?.name ?? '');
-  const [category, setCategory] = useState(menu?.category ?? MENU_CATEGORIES[0]);
+  const [category, setCategory] = useState(menu?.category || MENU_CATEGORIES[0]);
   const [price, setPrice] = useState(menu?.price != null ? String(menu.price) : '');
   const [rows, setRows] = useState<RecipeRow[]>(() => (menu?.recipe.length ? menu.recipe.map((line) => newRow(line.itemId, String(line.quantity))) : [newRow()]));
   const [saving, setSaving] = useState(false);
@@ -37,7 +35,7 @@ function MenuEditor({ menu, items, onCancel, onSaved }: { menu: Menu | null; ite
     if (filled.some((row) => !(Number(row.quantity) > 0))) return setError('재료 사용량은 0보다 커야 해요.');
     const input: MenuInput = {
       name: name.trim(),
-      category: SHOW_CATEGORY ? category : '',
+      category,
       price: price === '' ? null : Number(price), // 비워두면 가격 없음
       recipe: filled.map((row) => ({ itemId: Number(row.itemId), quantity: Number(row.quantity) })),
     };
@@ -57,7 +55,7 @@ function MenuEditor({ menu, items, onCancel, onSaved }: { menu: Menu | null; ite
       <div className="menu-editor-body">
         <div className="menu-editor-row">
           <label className="panel-field"><span>메뉴명 <em>필수</em></span><input value={name} onChange={(event) => setName(event.target.value)} placeholder="예: 바닐라라떼" required autoFocus /></label>
-          {SHOW_CATEGORY && <label className="panel-field"><span>분류 <em>필수</em></span><select value={category} onChange={(event) => setCategory(event.target.value)}>{MENU_CATEGORIES.map((value) => <option key={value}>{value}</option>)}</select></label>}
+          <label className="panel-field"><span>분류 <em>필수</em></span><select value={category} onChange={(event) => setCategory(event.target.value)}>{MENU_CATEGORIES.map((value) => <option key={value}>{value}</option>)}</select></label>
           <label className="panel-field"><span>판매가 <em>선택</em></span><div className="input-unit"><input type="number" min="0" step="100" value={price} onChange={(event) => setPrice(event.target.value)} placeholder="5000" /><small>원</small></div></label>
         </div>
         <div className="recipe-editor">
@@ -103,7 +101,7 @@ function MenuDetail({ menu, onEdit, onDeleted }: { menu: Menu; onEdit: () => voi
   return (
     <section className="menu-detail-card">
       <div className="menu-detail-heading">
-        <div>{SHOW_CATEGORY && menu.category && <span className="category-badge">{menu.category}</span>}<h2>{menu.name}</h2><p>판매가 {priceText(menu.price)} · 재료 {menu.recipe.length}개</p></div>
+        <div>{menu.category && <span className="category-badge">{menu.category}</span>}<h2>{menu.name}</h2><p>판매가 {priceText(menu.price)} · 재료 {menu.recipe.length}개</p></div>
         <div className="menu-detail-actions">
           {confirming
             ? <><span>판매 중지할까요?</span><button className="menu-edit-button" disabled={deleting} onClick={() => setConfirming(false)}>취소</button><button className="menu-delete-button" disabled={deleting} onClick={() => void remove()}>{deleting ? '삭제 중...' : '삭제'}</button></>
@@ -150,21 +148,21 @@ export function MenusPage() {
         empty={<section className="item-list-card"><EmptyState icon="coffee" title="등록된 메뉴가 없어요" description="메뉴와 레시피를 등록하면 판매 데이터로 재료 사용량을 계산할 수 있어요."
           action={<button type="button" onClick={() => setMode('new')}><Icon name="plus" size={16} /> 첫 메뉴 추가하기</button>} /></section>}>
         {(list) => {
-          const categories = SHOW_CATEGORY ? ['전체', ...MENU_CATEGORIES] : [];
+          const categories = ['전체', ...MENU_CATEGORIES];
           const visible = category === '전체' ? list : list.filter((menu) => menu.category === category);
           const selected = list.find((menu) => menu.id === selectedId) ?? visible[0] ?? null;
           return (
             <div className="menus-layout">
               <section className="menu-list-card">
-                {SHOW_CATEGORY && <div className="menu-tabs">{categories.map((value) => (
+                <div className="menu-tabs">{categories.map((value) => (
                   <button key={value} className={category === value ? 'active' : ''} onClick={() => setCategory(value)}>{value}<span>{value === '전체' ? list.length : list.filter((menu) => menu.category === value).length}</span></button>
-                ))}</div>}
+                ))}</div>
                 {visible.length === 0 ? <EmptyState icon="coffee" title="이 분류엔 메뉴가 없어요" /> : (
                   <ul className="menu-list">{visible.map((menu) => (
                     <li key={menu.id}>
                       <button className={mode !== 'new' && selected?.id === menu.id ? 'active' : ''} onClick={() => { setSelectedId(menu.id); setMode('view'); }}>
                         <span className="menu-icon"><Icon name="coffee" size={18} /></span>
-                        <span className="menu-name"><strong>{menu.name}</strong><small>{SHOW_CATEGORY && menu.category ? `${menu.category} · ` : ''}재료 {menu.recipe.length}개</small></span>
+                        <span className="menu-name"><strong>{menu.name}</strong><small>{menu.category ? `${menu.category} · ` : ''}재료 {menu.recipe.length}개</small></span>
                         <span className="menu-price">{priceText(menu.price)}</span>
                       </button>
                     </li>

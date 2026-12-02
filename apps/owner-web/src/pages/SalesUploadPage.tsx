@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { FEATURES, salesApi } from '../api';
+import { salesApi } from '../api';
 import type { SalesUploadResult } from '../types';
 import { useAsync } from '../hooks/useAsync';
 import { formatDateTime } from '../utils/format';
@@ -97,7 +97,7 @@ export function SalesUploadPage() {
           <div className="drop-icon"><Icon name="upload" size={27} /></div>
           {uploading
             ? <><strong>파일을 확인하고 있어요...</strong><p>{uploading}</p><div className="upload-progress"><i /></div></>
-            : <><strong>CSV 파일을 여기에 끌어다 놓으세요</strong><p>또는 클릭해서 내 컴퓨터에서 파일을 선택하세요.</p><button type="button">파일 선택하기</button><small>CSV 형식 · 최대 10MB</small></>}
+            : <><strong>CSV 파일을 여기에 끌어다 놓으세요</strong><p>또는 클릭해서 내 컴퓨터에서 파일을 선택하세요.</p><button type="button">파일 선택하기</button><small>CSV 형식 · 최대 5MB</small></>}
         </div>
         <div className="upload-guide">
           <span><Icon name="check" size={15} /> 첫 행은 판매일자, 메뉴명, 판매수량</span>
@@ -121,8 +121,8 @@ export function SalesUploadPage() {
 
       {result && <UploadResult result={result} />}
 
-      {/* 업로드 이력은 서버 API 생기면 보여줌 (#54) */}
-      {FEATURES.salesHistory && <section className="upload-history-card">
+      {/* 업로드 이력 (GET /sales/uploads) */}
+      <section className="upload-history-card">
         <div className="history-heading"><div><h2>최근 업로드 이력</h2><p>최근 30일간 업로드한 판매 데이터예요.</p></div></div>
         <AsyncView state={history} isEmpty={(list) => list.length === 0}
           empty={<EmptyState icon="upload" title="아직 올린 판매 데이터가 없어요" description="CSV 양식을 받아서 첫 메뉴 판매 데이터를 올려보세요." />}>
@@ -142,7 +142,7 @@ export function SalesUploadPage() {
             </table>
           )}
         </AsyncView>
-      </section>}
+      </section>
     </div>
   );
 }

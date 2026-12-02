@@ -20,7 +20,7 @@ function InventoryModal({ item, mode, onClose, onSaved }: { item: InventoryItem;
     setSaving(true);
     setError('');
     try {
-      onSaved(await inventoryApi.change({ itemId: item.itemId, currentStock: item.stock, mode, quantity: Number(quantity), memo }));
+      onSaved(await inventoryApi.change({ itemId: item.itemId, mode, quantity: Number(quantity), memo }));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '저장하지 못했어요.');
       setSaving(false);
@@ -103,7 +103,7 @@ export function InventoryPage() {
                     <td>{item.unit}</td>
                     <td className="right">{item.safetyStock.toLocaleString()} {item.unit}</td>
                     <td><StatusBadge tone={low ? 'warning' : 'success'}>{low ? '부족' : '정상'}</StatusBadge></td>
-                    <td className="updated-cell">{formatRelative(item.updatedAt)}</td>
+                    <td className="updated-cell">{item.updatedAt ? formatRelative(item.updatedAt) : '-'}</td>
                     <td><div className="inventory-actions"><button onClick={() => setModal({ item, mode: 'adjust' })}>실사 조정</button><button onClick={() => setModal({ item, mode: 'dispose' })}>폐기</button></div></td>
                   </tr>;
                 })}</tbody>

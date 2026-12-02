@@ -24,16 +24,6 @@ import { dashboardMock } from '../mocks/dashboard';
 export { ApiError, USE_MOCK, tokenStorage, mockScenario };
 export type { MockScenario } from './client';
 
-/**
- * 서버에 아직 없는 기능. false면 화면에서 그 부분 숨김
- * 백엔드 이슈 끝나면 여기서 true로 바꾸고 API 맞추면 됨
- */
-export const FEATURES = {
-  itemCategoryBundle: USE_MOCK, // 품목 카테고리·묶음 단위 (#30)
-  menuCategory: USE_MOCK, // 메뉴 분류 (#57)
-  salesHistory: USE_MOCK, // 판매 업로드 이력 (#54)
-};
-
 /** 서버 상태값은 대문자 (PENDING 등) → 화면은 소문자 */
 const lower = <T extends string>(value: string) => value.toLowerCase() as T;
 
@@ -108,60 +98,98 @@ type SupplierResponse = { id: number; name: string };
 type ProductResponse = {
   id: number;
   name: string;
-  unit: string;
+  unit: string | null;
+  category: string | null;
+  unitPrice: number | null;
+  packSize: number | null;
   safetyStock: number | null;
   leadTime: number | null;
-  expirationDate?: string | null;
   supplierId: number | null;
 };
+type OptionResponse = { value: string; label: string };
+type ProductOptionsResponse = { units: OptionResponse[]; categories: OptionResponse[] };
 
 const fetchSuppliers = () => request<SupplierResponse[]>('/suppliers/');
 const fetchProducts = () => request<ProductResponse[]>('/products/');
 
-/** 품목·재고·초안·발주에서 이름 붙일 때 씀: id → 품목, id → 거래처 이름 */
-async function fetchLookups() {
-  const [products, suppliers] = await Promise.all([fetchProducts(), fetchSuppliers()]);
-  const productOf = new Map(products.map((product) => [product.id, product]));
-  const supplierName = new Map(suppliers.map((supplier) => [supplier.id, supplier.name]));
-  const supplierOf = (product?: ProductResponse) => (product?.supplierId != null ? supplierName.get(product.supplierId) ?? '' : '');
-  return { products, suppliers, productOf, supplierOf };
+/**
+ * 단위·카테고리 선택지 (GET /products/options, 서버 고정값이라 한 번만 받음)
+ * 서버 값(ea, bean) ↔ 화면 이름(개, 원두) 바꿀 때 씀
+ */
+let optionsCache: Promise<ProductOptionsResponse> | null = null;
+async function productLabels() {
+  optionsCache ??= request<ProductOptionsResponse>('/products/options').catch((error) => {
+    optionsCache = null; // 실패하면 다음에 다시 받음
+    throw error;
+  });
+  const { units, categories } = await optionsCache;
+  const toLabel = (list: OptionResponse[]) => (value?: string | null) => (value ? list.find((option) => option.value === value)?.label ?? value : '');
+  const toValue = (list: OptionResponse[]) => (label: string) => (label ? list.find((option) => option.label === label || option.value === label)?.value ?? null : null);
+  return { units, categories, unitLabel: toLabel(units), categoryLabel: toLabel(categories), unitValue: toValue(units), categoryValue: toValue(categories) };
 }
+type ProductLabels = Awaited<ReturnType<typeof productLabels>>;
 
-const toItem = (product: ProductResponse, supplier: string): Item => ({
+const toItem = (product: ProductResponse, supplier: string, labels: ProductLabels): Item => ({
   id: product.id,
   name: product.name,
-  category: '', // #30 전까지 없음
-  unit: product.unit,
-  bundle: '', // #30 전까지 없음
-  safetyStock: product.safetyStock ?? 0,
+  category: labels.categoryLabel(product.category),
+  unit: labels.unitLabel(product.unit),
+  packSize: product.packSize ?? null,
+  unitPrice: product.unitPrice ?? null,
+  safetyStock: Number(product.safetyStock ?? 0),
   leadTimeDays: product.leadTime ?? 0,
   supplier,
 });
+
+/** 화면은 이름(개, 원두, 거래처명)으로 고름 → 서버엔 값(ea, bean, supplier_id)으로 보냄 */
+async function toProductBody(input: ItemInput) {
+  const [suppliers, labels] = await Promise.all([fetchSuppliers(), productLabels()]);
+  return {
+    name: input.name,
+    unit: labels.unitValue(input.unit),
+    category: labels.categoryValue(input.category),
+    unitPrice: input.unitPrice,
+    packSize: input.packSize,
+    safetyStock: input.safetyStock,
+    leadTime: input.leadTimeDays,
+    supplierId: suppliers.find((supplier) => supplier.name === input.supplier)?.id ?? null,
+  };
+}
 
 export type ItemOptions = { categories: string[]; units: string[]; suppliers: string[] };
 
 export const itemsApi = {
   async list(): Promise<Item[]> {
     if (USE_MOCK) return mockResponse(() => mockList(itemsMock.list()));
-    const { products, productOf, supplierOf } = await fetchLookups();
-    return products.map((product) => toItem(product, supplierOf(productOf.get(product.id))));
+    const [products, suppliers, labels] = await Promise.all([fetchProducts(), fetchSuppliers(), productLabels()]);
+    const supplierName = new Map(suppliers.map((supplier) => [supplier.id, supplier.name]));
+    return products.map((product) => toItem(product, product.supplierId != null ? supplierName.get(product.supplierId) ?? '' : '', labels));
   },
-  /** 화면은 거래처 이름으로 고름 → 서버엔 supplier_id로 보냄 */
   async create(input: ItemInput): Promise<Item> {
     if (USE_MOCK) return mockResponse(() => itemsMock.create(input));
-    const suppliers = await fetchSuppliers();
-    const supplierId = suppliers.find((supplier) => supplier.name === input.supplier)?.id ?? null;
-    const created = await request<ProductResponse>('/products/', {
-      method: 'POST',
-      body: { name: input.name, unit: input.unit, safetyStock: input.safetyStock, leadTime: input.leadTimeDays, supplierId },
-    });
-    return toItem(created, input.supplier);
+    const created = await request<ProductResponse>('/products/', { method: 'POST', body: await toProductBody(input) });
+    return toItem(created, input.supplier, await productLabels());
   },
-  /** 품목 추가 폼에서 고르는 값들. 카테고리·단위는 고정값, 거래처는 서버 목록 */
+  /** 품목 수정 (PUT, 폼의 값 전체를 보냄) */
+  async update(id: number, input: ItemInput): Promise<Item> {
+    if (USE_MOCK) return mockResponse(() => itemsMock.update(id, input));
+    const updated = await request<ProductResponse>(`/products/${id}`, { method: 'PUT', body: await toProductBody(input) });
+    return toItem(updated, input.supplier, await productLabels());
+  },
+  /** 품목 삭제 (서버에선 논리 삭제). 판매 중인 메뉴 레시피에 쓰인 품목이면 409 → 서버 메시지 그대로 */
+  remove: async (id: number): Promise<void> => {
+    if (USE_MOCK) return mockResponse(() => itemsMock.remove(id));
+    await request(`/products/${id}`, { method: 'DELETE' });
+  },
+  /** 품목 폼에서 고르는 값들. 카테고리·단위는 서버 선택지, 거래처는 서버 목록 */
   async options(): Promise<ItemOptions> {
     if (USE_MOCK) return mockResponse(() => itemsMock.options());
-    const suppliers = await fetchSuppliers();
-    return { ...itemsMock.options(), suppliers: suppliers.map((supplier) => supplier.name) };
+    const [suppliers, labels] = await Promise.all([fetchSuppliers(), productLabels()]);
+    return {
+      categories: labels.categories.map((option) => option.label),
+      units: labels.units.map((option) => option.label),
+      suppliers: suppliers.map((supplier) => supplier.name),
+    };
   },
 };
 
@@ -172,7 +200,7 @@ export const itemsApi = {
  *   POST   /menus/        메뉴 추가 { name, price, recipe: [{ product_id, quantity }] }
  *   PUT    /menus/{id}    메뉴 수정. recipe는 통째로 바꿈 (보낸 목록이 새 레시피)
  *   DELETE /menus/{id}    판매 중지 (목록에서 빠짐)
- * 레시피 줄 단위 API는 없음. 분류(category)는 서버에 아직 없음 (#57)
+ * 레시피 줄 단위 API는 없음. 분류(category)는 자유 입력 문자열 (#57)
  * 같은 이름 메뉴 있으면 409 → 서버 메시지 그대로 보여줌
  */
 
@@ -184,45 +212,44 @@ type MenuResponse = {
   recipe?: { id?: number; productId: number; productName?: string; unit?: string; quantity: number }[];
 };
 
-/** 레시피에 재료 이름·단위가 안 오면 품목 목록에서 채움 */
-const toMenu = (menu: MenuResponse, productOf: Map<number, ProductResponse>): Menu => ({
+/** 레시피 줄의 재료 이름·단위는 서버가 줌 (단위는 화면 이름으로 바꿈) */
+const toMenu = (menu: MenuResponse, labels: ProductLabels): Menu => ({
   id: menu.id,
   name: menu.name,
   category: menu.category ?? '',
   price: menu.price ?? null,
-  recipe: (menu.recipe ?? []).map((line) => {
-    const product = productOf.get(line.productId);
-    return { id: line.id, itemId: line.productId, itemName: line.productName ?? product?.name ?? '(삭제된 재료)', unit: line.unit ?? product?.unit ?? '', quantity: Number(line.quantity) };
-  }),
+  recipe: (menu.recipe ?? []).map((line) => ({
+    id: line.id,
+    itemId: line.productId,
+    itemName: line.productName ?? '(삭제된 재료)',
+    unit: labels.unitLabel(line.unit),
+    quantity: Number(line.quantity),
+  })),
 });
 
 const toMenuBody = (input: MenuInput) => ({
   name: input.name,
   price: input.price,
-  ...(FEATURES.menuCategory ? { category: input.category } : {}),
+  category: input.category || null, // 빈 값이면 분류 없음
   recipe: input.recipe.map((line) => ({ productId: line.itemId, quantity: line.quantity })),
 });
-
-async function productMap() {
-  return new Map((await fetchProducts()).map((product) => [product.id, product]));
-}
 
 export const menusApi = {
   async list(): Promise<Menu[]> {
     if (USE_MOCK) return mockResponse(() => mockList(menusMock.list()));
-    const [menus, products] = await Promise.all([request<MenuResponse[]>('/menus/'), productMap()]);
-    return menus.map((menu) => toMenu(menu, products));
+    const [menus, labels] = await Promise.all([request<MenuResponse[]>('/menus/'), productLabels()]);
+    return menus.map((menu) => toMenu(menu, labels));
   },
   async create(input: MenuInput): Promise<Menu> {
     if (USE_MOCK) return mockResponse(() => menusMock.create(input));
-    const [created, products] = await Promise.all([request<MenuResponse>('/menus/', { method: 'POST', body: toMenuBody(input) }), productMap()]);
-    return toMenu(created, products);
+    const [created, labels] = await Promise.all([request<MenuResponse>('/menus/', { method: 'POST', body: toMenuBody(input) }), productLabels()]);
+    return toMenu(created, labels);
   },
   /** 메뉴 수정. 레시피 전체를 같이 보냄 */
   async update(menu: Menu, input: MenuInput): Promise<Menu> {
     if (USE_MOCK) return mockResponse(() => menusMock.update(menu.id, input));
-    const [updated, products] = await Promise.all([request<MenuResponse>(`/menus/${menu.id}`, { method: 'PUT', body: toMenuBody(input) }), productMap()]);
-    return toMenu(updated, products);
+    const [updated, labels] = await Promise.all([request<MenuResponse>(`/menus/${menu.id}`, { method: 'PUT', body: toMenuBody(input) }), productLabels()]);
+    return toMenu(updated, labels);
   },
   /** 메뉴 삭제 (서버에선 판매 중지 처리) */
   remove: async (id: number): Promise<void> => {
@@ -237,46 +264,42 @@ type InventoryResponse = {
   productId: number;
   productName: string;
   quantity: number;
-  lastUpdated: string;
+  lastUpdated: string | null; // 한 번도 변동 없으면 null
   isLowStock?: boolean;
-  unit?: string;
+  unit?: string | null;
   safetyStock?: number;
 };
 
+const fetchInventory = () => request<InventoryResponse[]>('/inventory/');
+
 export const inventoryApi = {
-  /** 재고 목록. 단위·안전재고는 품목 목록에서 붙임 */
+  /** 재고 목록. 이름·단위·안전재고·부족 여부 모두 서버가 줌 */
   async list(): Promise<InventoryItem[]> {
     if (USE_MOCK) return mockResponse(() => mockList(inventoryMock.list()));
-    const [inventory, products] = await Promise.all([request<InventoryResponse[]>('/inventory/'), productMap()]);
-    return inventory.map((row) => {
-      const product = products.get(row.productId);
-      return {
-        itemId: row.productId,
-        name: row.productName ?? product?.name ?? '',
-        detail: '',
-        stock: Number(row.quantity),
-        unit: row.unit ?? product?.unit ?? '',
-        safetyStock: Number(row.safetyStock ?? product?.safetyStock ?? 0),
-        updatedAt: row.lastUpdated,
-        isLow: row.isLowStock,
-      };
-    });
+    const [inventory, labels] = await Promise.all([fetchInventory(), productLabels()]);
+    return inventory.map((row) => ({
+      itemId: row.productId,
+      name: row.productName,
+      detail: '',
+      stock: Number(row.quantity),
+      unit: labels.unitLabel(row.unit),
+      safetyStock: Number(row.safetyStock ?? 0),
+      updatedAt: row.lastUpdated ?? null,
+      isLow: row.isLowStock,
+    }));
   },
   /**
-   * 실사 조정·폐기. 서버는 둘 다 /inventory/adjust 하나로 받고 amount는 증감량(+/-)
-   *   실사 조정: amount = 실제 수량 - 현재고, change_type ADJUST
-   *   폐기:     amount = -폐기 수량,        change_type DISCARD
-   * TODO: #31에서 실제 수량 입력 방식으로 바뀌면 다시 맞추기
+   * 실사·폐기 (#31)
+   *   실사: POST /inventory/stocktake { product_id, actual_quantity, notes? } → 서버가 차이 계산
+   *   폐기: POST /inventory/adjust    { product_id, amount(음수), notes? }
    */
   async change(input: InventoryChange): Promise<InventoryItem> {
     if (USE_MOCK) return mockResponse(() => inventoryMock.change(input));
-    const dispose = input.mode === 'dispose';
-    const amount = dispose ? -input.quantity : input.quantity - input.currentStock;
-    if (amount !== 0) {
-      await request('/inventory/adjust', {
-        method: 'POST',
-        body: { productId: input.itemId, amount, changeType: dispose ? 'DISCARD' : 'ADJUST', notes: input.memo },
-      });
+    const notes = input.memo.trim() || undefined; // 빈 메모는 안 보냄
+    if (input.mode === 'dispose') {
+      await request('/inventory/adjust', { method: 'POST', body: { productId: input.itemId, amount: -input.quantity, notes } });
+    } else {
+      await request('/inventory/stocktake', { method: 'POST', body: { productId: input.itemId, actualQuantity: input.quantity, notes } });
     }
     // 서버 응답은 수량만 줘서 목록 다시 받아서 그 품목 찾음
     const updated = (await inventoryApi.list()).find((item) => item.itemId === input.itemId);
@@ -287,67 +310,39 @@ export const inventoryApi = {
 
 /* ---------- 판매 업로드 ---------- */
 
+/**
+ * 업로드 결과·이력 (#29, #54)
+ *   POST /sales/upload: 잘못된 줄이 있으면 200 + saved=false + failures (아무것도 저장 안 함)
+ *                       파일 형식·재고 부족 같은 에러는 400 → 메시지만 보여줌
+ *   GET  /sales/uploads: 같은 모양에서 failures만 없음
+ */
 type SalesUploadResponse = {
-  message?: string;
-  totalRows: number;
-  created: number;
-  updated: number;
+  id: number;
+  fileName: string;
+  uploadedAt: string;
+  saved: boolean;
+  total: number;
+  success: number;
   failed: number;
-  errors?: { row: number; reason: string }[];
+  failures?: { row: number; content: string; reason: string; hint: string }[];
 };
 
-type RowError = { row: number; reason: string };
-
-/**
- * 서버 CSV 에러에서 틀린 행 목록 꺼냄. 모양이 아직 확정 안 돼서 아래를 다 받음
- *   { errors: [{ row, reason | message | error }] }, [{ row, reason }], { detail: ... }
- *   "3행: 메뉴 없음" 같은 글 (줄마다 행 번호가 있으면 행으로 나눔)
- * 행 번호 없는 에러(파일 형식 등)는 빈 배열 → 메시지만 보여줌
- */
-function toRowErrors(source: unknown): RowError[] {
-  if (source == null) return [];
-  if (typeof source === 'string') {
-    return source.split(/\r?\n|;\s*/).flatMap((line) => {
-      // "3행: ...", "3번째 줄 ...", "row 3: ..." 모양
-      const match = line.match(/(\d+)\s*(?:행|번째\s*줄)\s*[:：-]?\s*(.*)/) ?? line.match(/row\s*(\d+)\s*[:：-]?\s*(.*)/i);
-      return match ? [{ row: Number(match[1]), reason: match[2].trim() || line.trim() }] : [];
-    });
-  }
-  if (Array.isArray(source)) {
-    return source.flatMap((entry) => {
-      if (!entry || typeof entry !== 'object') return typeof entry === 'string' ? toRowErrors(entry) : [];
-      const value = entry as Record<string, unknown>;
-      const row = Number(value.row ?? value.rowNumber ?? value.line ?? value.lineNumber);
-      const reason = value.reason ?? value.message ?? value.error ?? value.msg ?? value.detail;
-      return Number.isFinite(row) && row > 0 ? [{ row, reason: typeof reason === 'string' ? reason : JSON.stringify(reason ?? '') }] : [];
-    });
-  }
-  if (typeof source === 'object') {
-    const value = source as Record<string, unknown>;
-    for (const key of ['errors', 'failures', 'rows', 'detail']) {
-      const found = toRowErrors(value[key]);
-      if (found.length) return found;
-    }
-    return toRowErrors(value.message);
-  }
-  return [];
-}
-
-/** 에러 행에 파일 원래 내용 붙임 (서버 행 번호는 제목 줄이 1행이라고 봄) */
-async function withContent(file: File, errors: RowError[]) {
-  const lines = (await file.text()).replace(/^\uFEFF/, '').split(/\r?\n/);
-  return errors.map((error) => ({ row: error.row, content: lines[error.row - 1]?.trim() ?? '', reason: error.reason, hint: '' }));
-}
-
-/** 파일에서 제목 줄 빼고 데이터 행 수 */
-async function countRows(file: File) {
-  return (await file.text()).replace(/^\uFEFF/, '').split(/\r?\n/).slice(1).filter((line) => line.trim()).length;
-}
+const toUploadResult = (result: SalesUploadResponse): SalesUploadResult => ({
+  id: result.id,
+  fileName: result.fileName,
+  uploadedAt: result.uploadedAt,
+  total: result.total,
+  success: result.success,
+  failed: result.failed,
+  failures: result.failures ?? [],
+  rejected: !result.saved,
+});
 
 export const salesApi = {
-  /** 업로드 이력. 서버 API 없어서 실제 모드에선 화면에서 숨김 (FEATURES.salesHistory) */
-  history: (): Promise<SalesUploadResult[]> =>
-    USE_MOCK ? mockResponse(() => mockList(salesMock.history())) : Promise.resolve([]),
+  async history(): Promise<SalesUploadResult[]> {
+    if (USE_MOCK) return mockResponse(() => mockList(salesMock.history()));
+    return (await request<SalesUploadResponse[]>('/sales/uploads')).map(toUploadResult);
+  },
   async upload(file: File): Promise<SalesUploadResult> {
     if (USE_MOCK) {
       const result = await salesMock.upload(file);
@@ -355,68 +350,56 @@ export const salesApi = {
     }
     const form = new FormData();
     form.append('file', file);
-    const base = { id: Date.now(), fileName: file.name, uploadedAt: new Date().toISOString() };
-    let result: SalesUploadResponse;
-    try {
-      result = await request<SalesUploadResponse>('/sales/upload', { method: 'POST', body: form });
-    } catch (error) {
-      // 한 줄이라도 틀리면 서버가 4xx로 전체 거절함 → 틀린 행 목록으로 바꿔서 화면에 보여줌
-      const rows = error instanceof ApiError && error.status >= 400 && error.status < 500 ? toRowErrors(error.detail) : [];
-      if (rows.length === 0) throw error; // 행 정보 없는 에러는 메시지만
-      return { ...base, total: await countRows(file), success: 0, failed: rows.length, failures: await withContent(file, rows), rejected: true };
-    }
-    const failures = await withContent(file, (result.errors ?? []).map((error) => ({ row: error.row, reason: error.reason })));
-    // 200인데 실패 행이 있으면(서버가 이 방식으로 줄 때) 그래도 전체 실패로 봄
-    const rejected = result.failed > 0 || failures.length > 0;
-    return {
-      ...base,
-      total: result.totalRows,
-      success: rejected ? 0 : result.created + result.updated,
-      failed: rejected ? Math.max(result.failed, failures.length) : 0,
-      failures,
-      rejected,
-    };
+    return toUploadResult(await request<SalesUploadResponse>('/sales/upload', { method: 'POST', body: form }));
   },
-  /** 메뉴 판매 CSV 양식. TODO: #29에서 서버 CSV 형식 확정되면 맞추기 */
+  /** 메뉴 판매 CSV 양식 (판매일자,메뉴명,판매수량). 서버 #29 형식과 같음 */
   template: () => SALES_CSV_TEMPLATE,
 };
 
 /* ---------- 발주 초안 ---------- */
 
-type DraftItemResponse = { id: number; productId: number; suggestedQuantity: number; adjustedQuantity: number | null; predictReason?: string | null };
-type DraftResponse = { id: number; status: string; createdAt: string; targetDate?: string | null; items?: DraftItemResponse[] };
+/** 초안·발주 품목 공통: 품목명·단위·거래처·단가·금액은 서버가 줌 (#54) */
+type DraftItemResponse = {
+  id: number;
+  productId: number;
+  productName?: string | null;
+  unit?: string | null;
+  supplierName?: string | null;
+  suggestedQuantity: number;
+  adjustedQuantity: number | null;
+  predictReason?: string | null;
+  unitPrice?: number | null;
+  packSize?: number | null;
+};
+type DraftResponse = { id: number; status: string; createdAt: string; itemCount?: number; totalAmount?: number | null; items?: DraftItemResponse[] };
 
 const toDraftSummary = (draft: DraftResponse): DraftSummary => ({
   id: draft.id,
-  targetDate: draft.targetDate ?? null,
+  targetDate: null, // 서버에 입고 예정일 없음 → 생성일로 보여줌
   createdAt: draft.createdAt,
-  itemCount: draft.items?.length ?? 0,
-  amount: null, // 단가 없음 (#54)
+  itemCount: draft.itemCount ?? draft.items?.length ?? 0,
+  amount: draft.totalAmount ?? null,
   status: lower<DraftStatus>(draft.status),
 });
 
-/** 초안 상세: 품목 이름·단위·거래처는 품목 목록에서, 현재고는 재고 목록에서 붙임 */
+/** 초안 상세: 현재고만 재고 목록에서 붙임 */
 async function fetchDraft(id: number): Promise<DraftDetail> {
-  const [draft, lookups, inventory] = await Promise.all([
-    request<DraftResponse>(`/order-drafts/${id}`),
-    fetchLookups(),
-    request<InventoryResponse[]>('/inventory/'),
-  ]);
+  const [draft, inventory, labels] = await Promise.all([request<DraftResponse>(`/order-drafts/${id}`), fetchInventory(), productLabels()]);
   const stockOf = new Map(inventory.map((row) => [row.productId, Number(row.quantity)]));
   const items: DraftItem[] = (draft.items ?? []).map((line) => {
-    const product = lookups.productOf.get(line.productId);
     const recommended = Number(line.suggestedQuantity);
     return {
       id: line.id,
-      name: product?.name ?? `품목 #${line.productId}`,
+      name: line.productName ?? `품목 #${line.productId}`,
       detail: '',
       stock: stockOf.get(line.productId) ?? null,
-      demand: null,
+      demand: null, // 예측 수요는 #65
       recommended,
       final: line.adjustedQuantity != null ? Number(line.adjustedQuantity) : recommended,
-      unit: product?.unit ?? '',
-      supplier: lookups.supplierOf(product),
-      price: null,
+      unit: labels.unitLabel(line.unit),
+      supplier: line.supplierName ?? '',
+      price: line.unitPrice ?? null,
+      packSize: line.packSize ?? null,
       factors: [],
       reason: line.predictReason ?? undefined,
     };
@@ -444,28 +427,42 @@ export const draftsApi = {
 
 /* ---------- 발주 · 입고 ---------- */
 
-type OrderResponse = { id: number; status: string; createdAt: string; items?: { id: number; productId: number; quantity: number }[] };
+type OrderItemResponse = { id: number; productId: number; quantity: number; productName?: string | null; unit?: string | null; supplierName?: string | null; unitPrice?: number | null };
+type OrderResponse = { id: number; status: string; createdAt: string; itemCount?: number; totalAmount?: number | null; items?: OrderItemResponse[] };
 
 /** 서버 DELIVERED → 입고 완료, 나머지(ORDERED 등)는 발주됨 */
 const toOrderStatus = (status: string): OrderStatus => (status.toUpperCase() === 'DELIVERED' ? 'received' : 'ordered');
 
+/** 발주 거래처: 품목 거래처가 한 곳이면 그 이름, 여러 곳이면 "A 외 n곳" (#65에서 거래처별 발주로 나뉘기 전까지) */
+function supplierText(items: OrderItemResponse[]) {
+  const names = [...new Set(items.map((item) => item.supplierName).filter((name): name is string => !!name))];
+  return names.length <= 1 ? names[0] ?? '' : `${names[0]} 외 ${names.length - 1}곳`;
+}
+
 const toOrderSummary = (order: OrderResponse): OrderSummary => ({
   id: order.id,
   orderedAt: order.createdAt,
-  supplier: '', // 서버에 아직 없음
-  itemCount: order.items ? order.items.length : null,
-  amount: null, // #54
+  supplier: supplierText(order.items ?? []),
+  itemCount: order.itemCount ?? order.items?.length ?? null,
+  amount: order.totalAmount ?? null,
   status: toOrderStatus(order.status),
-  expectedDate: null,
+  expectedDate: null, // 서버에 입고 예정일 없음
 });
 
 async function fetchOrder(id: number): Promise<OrderDetail> {
-  const [order, products] = await Promise.all([request<OrderResponse>(`/orders/${id}`), productMap()]);
+  const [order, labels] = await Promise.all([request<OrderResponse>(`/orders/${id}`), productLabels()]);
   const summary = toOrderSummary(order);
   const items = (order.items ?? []).map((line) => {
-    const product = products.get(line.productId);
     const ordered = Number(line.quantity);
-    return { id: line.id, name: product?.name ?? `품목 #${line.productId}`, detail: '', ordered, received: summary.status === 'received' ? ordered : 0, unit: product?.unit ?? '', price: null };
+    return {
+      id: line.id,
+      name: line.productName ?? `품목 #${line.productId}`,
+      detail: '',
+      ordered,
+      received: summary.status === 'received' ? ordered : 0,
+      unit: labels.unitLabel(line.unit),
+      price: line.unitPrice ?? null,
+    };
   });
   return { ...summary, itemCount: items.length, items };
 }
@@ -489,43 +486,40 @@ export const ordersApi = {
 
 /* ---------- 대시보드 ---------- */
 
+/** GET /dashboard/summary 중 화면에서 쓰는 필드 (#54) */
 type DashboardResponse = {
-  pendingDraftsCount?: number;
-  pendingOrdersCount?: number;
-  thisWeekOrderAmount?: number | null;
-  lowStockCount?: number;
-  lowStockItems?: { productId: number; productName?: string; name?: string; quantity?: number; currentQuantity?: number; safetyStock?: number; unit?: string }[];
-  todaySalesRevenue?: number | null;
-  unreadAlertsCount?: number;
+  pendingDraftsCount: number;
+  todayDraft: { id: number; itemCount: number; amount: number | null; status: string } | null;
+  lowStockCount: number;
+  shortages: { itemId: number; name: string; stock: number; safetyStock: number; unit: string | null }[];
+  weeklyOrderAmount: number | null;
+  weeklyOrderChangeRate: number | null;
+  weeklySales: { date: string; amount: number }[];
+  todaySalesRevenue: number;
+  unreadAlertsCount: number;
 };
 
 export const dashboardApi = {
   async summary(): Promise<DashboardSummary> {
     if (USE_MOCK) return mockResponse(() => dashboardMock.summary(mockScenario() === 'empty'));
-    const data = await request<DashboardResponse>('/dashboard/summary');
-    const lowItems = data.lowStockItems ?? [];
-    // 부족 품목에 단위가 안 오면 품목 목록에서 붙임
-    const products = lowItems.some((item) => !item.unit) ? await productMap() : new Map<number, ProductResponse>();
+    const [data, labels] = await Promise.all([request<DashboardResponse>('/dashboard/summary'), productLabels()]);
     return {
-      pendingDraftsCount: data.pendingDraftsCount ?? 0,
-      todayDraft: null,
-      lowStockCount: data.lowStockCount ?? lowItems.length,
-      shortages: lowItems.map((item) => {
-        const product = products.get(item.productId);
-        return {
-          itemId: item.productId,
-          name: item.productName ?? item.name ?? product?.name ?? '',
-          detail: '',
-          stock: Number(item.quantity ?? item.currentQuantity ?? 0),
-          safetyStock: Number(item.safetyStock ?? product?.safetyStock ?? 0),
-          unit: item.unit ?? product?.unit ?? '',
-        };
-      }),
-      weeklyOrderAmount: Number(data.thisWeekOrderAmount ?? 0),
-      weeklyOrderChangeRate: null,
-      todaySalesRevenue: data.todaySalesRevenue != null ? Number(data.todaySalesRevenue) : null,
-      weeklySales: [],
-      unreadAlertsCount: data.unreadAlertsCount ?? 0,
+      pendingDraftsCount: data.pendingDraftsCount,
+      todayDraft: data.todayDraft ? { ...data.todayDraft, status: lower<DraftStatus>(data.todayDraft.status) } : null,
+      lowStockCount: data.lowStockCount,
+      shortages: data.shortages.map((item) => ({
+        itemId: item.itemId,
+        name: item.name,
+        detail: '',
+        stock: Number(item.stock),
+        safetyStock: Number(item.safetyStock),
+        unit: labels.unitLabel(item.unit),
+      })),
+      weeklyOrderAmount: data.weeklyOrderAmount,
+      weeklyOrderChangeRate: data.weeklyOrderChangeRate,
+      todaySalesRevenue: data.todaySalesRevenue,
+      weeklySales: data.weeklySales,
+      unreadAlertsCount: data.unreadAlertsCount,
     };
   },
 };

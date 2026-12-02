@@ -66,7 +66,7 @@ export function HomePage({ user, onNavigate }: { user: User | null; onNavigate: 
             <article className="home-metric weekly-cost-metric">
               <div className="home-metric-top"><span className="home-metric-icon"><Icon name="history" size={23} /></span>{data.weeklyOrderChangeRate !== null && <small className="cost-change">지난주보다 {Math.abs(data.weeklyOrderChangeRate)}% {data.weeklyOrderChangeRate < 0 ? '절감' : '증가'}</small>}</div>
               <p>이번 주 발주 금액</p>
-              <div className="home-metric-value"><strong>{formatNumber(data.weeklyOrderAmount)}</strong><small>원</small></div>
+              <div className="home-metric-value"><strong>{formatWon(data.weeklyOrderAmount)}</strong>{data.weeklyOrderAmount !== null && <small>원</small>}</div>
               <button onClick={() => onNavigate('orders')}>발주 내역 보기 <Icon name="chevron" size={15} /></button>
             </article>
           </section>
