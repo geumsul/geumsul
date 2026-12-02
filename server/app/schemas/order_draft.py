@@ -71,7 +71,7 @@ class OrderDraftItemLogResponse(BaseModel):
 
     id: int
     draft_id: int
-    item_id: int
+    item_id: Optional[int] = None  # 초안 재생성으로 품목이 빠지면 null (이력은 보존, #65)
     product_id: int
     suggested_quantity: Quantity  # AI 추천 수량
     before_quantity: Quantity     # 수정 전
