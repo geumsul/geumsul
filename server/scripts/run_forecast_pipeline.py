@@ -163,19 +163,19 @@ def generate_draft(client: httpx.Client, headers: dict) -> dict:
 
 def make_dummy(client: httpx.Client, headers: dict, store_id: int, days: int) -> dict:
     """데모 매장 메뉴 기준 더미 예측: 시드의 평일 판매량 × 요일 배수, 구간 ±20%. 오늘(KST)부터 days 일."""
-    from scripts.seed_demo import MENUS, WEEKDAY_FACTOR  # 데모 시드와 같은 기준 (메뉴 이름 → 평일 판매량)
+    from scripts.seed_demo import MENUS, weekday_factor  # 데모 시드와 같은 기준 (메뉴 이름 → 평일 판매량·요일 배수)
 
-    daily_by_name = {menu["name"]: menu["daily"] for menu in MENUS}
+    spec_by_name = {menu["name"]: menu for menu in MENUS}
     menus = [m for m in _check(client.get(f"{API}/menus/", headers=headers), "더미 생성") if m["is_active"]]
     if not menus:
         raise PipelineError("더미 생성", "매장에 활성 메뉴가 없습니다. 먼저 python -m scripts.seed_demo 를 실행하세요.")
     today = datetime.now(KST).date()
     items = []
     for menu in menus:
-        base = daily_by_name.get(menu["name"], 10)
+        spec = spec_by_name.get(menu["name"], {"daily": 10})
         for offset in range(days):
             ds = today + timedelta(days=offset)
-            qty = round(base * WEEKDAY_FACTOR[ds.weekday()], 3)
+            qty = round(spec["daily"] * weekday_factor(spec, ds.weekday()), 3)
             items.append({
                 "menu_id": menu["id"], "ds": ds.isoformat(), "predicted_qty": qty,
                 "lower_qty": round(qty * 0.8, 3), "upper_qty": round(qty * 1.2, 3), "is_cold_start": False,
