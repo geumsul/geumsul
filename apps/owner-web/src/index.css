@@ -454,4 +454,18 @@ button.unassigned-chip:hover, button.unassigned-chip.active { border-color: #e29
 .draft-reset-notice svg { flex: none; margin-top: 1px; }
 .draft-reset-notice strong { color: #2f4a6e; font-size: 13px; }
 .draft-reset-notice p { margin-top: 3px; color: #6b82a2; font-size: 12px; }
-.reset-label { display: block; max-width: 210px; word-break: keep-all; margin: 3px 0 0 auto; color: #2d6fc6; font-size: 12px; font-weight: 600; line-height: 1.4; white-space: normal; text-align: right; }
+
+/* 발주 초안: 수정값 초기화된 품목 강조 + 되돌리기 (#85) */
+.draft-detail-table tr.reset-row, .draft-detail-table tr.reset-strip-row { background: #f5f9ff; }
+.draft-detail-table tr.reset-row td:first-child { box-shadow: inset 3px 0 #3a7fdc; }
+.draft-detail-table tr.reset-row td { border-bottom: 0; }
+.reset-strip-row > td { height: auto; padding: 0 13px 12px 57px; border-top: 0; }
+.reset-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 9px 12px; border: 1px dashed #b9d1f1; border-radius: 7px; background: white; }
+.reset-badge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 12px; color: #2563c2; background: #e6f0fe; font-size: 12px; font-weight: 700; }
+.reset-values { display: inline-flex; align-items: center; gap: 6px; color: #6b7a8e; font-size: 12px; }
+.reset-values b { color: #4b5a70; }
+.reset-values strong { color: #2b6fcf; }
+.reset-revert-button { margin-left: auto; height: 32px; padding: 0 12px; border: 1px solid #9dbde8; border-radius: 6px; color: #2463c0; background: white; font-size: 12px; font-weight: 700; }
+.reset-revert-button:hover:not(:disabled) { border-color: #2c6fcf; background: #f0f6ff; }
+.reset-revert-button:disabled { opacity: .6; cursor: wait; }
+.reset-chip { display: inline-flex; align-items: center; gap: 3px; width: fit-content; padding: 2px 7px; border-radius: 10px; color: #2563c2; background: #e6f0fe; font-size: 12px; font-style: normal; font-weight: 700; }

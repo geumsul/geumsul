@@ -132,6 +132,7 @@ export type DraftSummary = {
   itemCount: number;
   amount: number | null; // 합계 금액. 단가 있는 품목이 하나도 없으면 null → "-"
   status: DraftStatus;
+  resetCount?: number; // 추천이 바뀌어 수정값이 초기화된 품목 수 (목록 응답에 품목이 있을 때만 계산)
 };
 
 export type DraftFactor = {
@@ -156,11 +157,11 @@ export type DraftItem = {
   factors: DraftFactor[]; // TODO: AI 쪽 JSON 구조 나오면 맞추기
   reason?: string; // AI 예측 근거 글 (서버 explanation.factors 의 label 을 이어 붙임, #65)
   /**
-   * 초안 다시 만들 때 추천값이 바뀌어서 사장님이 고친 수량을 초기화했는지 (서버 suggestion_changed)
+   * 초안 다시 만들 때 추천값이 바뀌어서 사장님이 고친 수량을 초기화했는지 (#78 서버 adjustment_reset, #85)
    * true면 final은 새 추천값이고, previousAdjusted에 예전에 고쳤던 수량이 있음
    * 추천값이 그대로면 서버가 고친 수량을 유지해서 false
    */
-  suggestionChanged?: boolean;
+  adjustmentReset?: boolean;
   previousAdjusted?: number | null; // 서버 previous_adjusted_quantity
 };
 

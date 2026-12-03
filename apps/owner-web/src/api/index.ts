@@ -420,11 +420,14 @@ type DraftItemResponse = {
   explanation?: { factors?: { feature: string; label: string; effect?: number | null }[]; coldStart?: boolean } | null;
   unitPrice?: number | null;
   packSize?: number | null;
-  // 초안 재생성 때 추천값이 바뀌어 수정값이 초기화됐으면 true + 예전 수정값 (화면 안내용)
-  suggestionChanged?: boolean | null;
+  // 초안 재생성 때 추천값이 바뀌어 수정값이 초기화됐으면 true + 예전 수정값 (#78, #85)
+  adjustmentReset?: boolean | null;
   previousAdjustedQuantity?: number | null;
 };
 type DraftResponse = { id: number; status: string; createdAt: string; itemCount?: number; totalAmount?: number | null; items?: DraftItemResponse[] };
+
+/** 수정값 초기화 여부 (서버 adjustment_reset, #78) */
+const isReset = (line: DraftItemResponse) => !!line.adjustmentReset;
 
 const toDraftSummary = (draft: DraftResponse): DraftSummary => ({
   id: draft.id,
@@ -433,6 +436,8 @@ const toDraftSummary = (draft: DraftResponse): DraftSummary => ({
   itemCount: draft.itemCount ?? draft.items?.length ?? 0,
   amount: draft.totalAmount ?? null,
   status: lower<DraftStatus>(draft.status),
+  // 목록 응답에 품목이 있으면 초기화된 품목 수 셈 (없으면 목록엔 안 보여주고 상세에서만 안내)
+  resetCount: draft.items ? draft.items.filter(isReset).length : undefined,
 });
 
 /** 예측 근거 글: explanation.factors 의 label 을 이어 붙임 (#65). 콜드 스타트면 안내 문구 추가 */
@@ -463,7 +468,7 @@ async function fetchDraft(id: number): Promise<DraftDetail> {
       packSize: line.packSize ?? null,
       factors: [],
       reason: explanationText(line.explanation),
-      suggestionChanged: line.suggestionChanged ?? false,
+      adjustmentReset: isReset(line),
       previousAdjusted: line.previousAdjustedQuantity != null ? Number(line.previousAdjustedQuantity) : null,
     };
   });

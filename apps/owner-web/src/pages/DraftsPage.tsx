@@ -38,6 +38,7 @@ function DraftDetailView({ draftId, onBack, onChanged }: { draftId: number; onBa
   // 거래처 미지정 품목에 바로 지정할 때 쓰는 거래처 목록
   const suppliers = useAsync(() => suppliersApi.list(), []);
   const [assigning, setAssigning] = useState<number | null>(null); // 거래처 지정 중인 초안 품목 id
+  const [reverting, setReverting] = useState<number | null>(null); // 이전 수정값으로 되돌리는 중인 초안 품목 id
   const [newSupplierFor, setNewSupplierFor] = useState<DraftItem | null>(null); // 새 거래처 만들어서 지정할 품목
   const [edits, setEdits] = useState<Record<number, number>>({}); // 고친 수량 (승인할 때 저장)
   const [expandedId, setExpandedId] = useState<number | null>(null);
@@ -78,6 +79,27 @@ function DraftDetailView({ draftId, onBack, onChanged }: { draftId: number; onBa
     }
   };
 
+  /**
+   * 이전 수정값으로 되돌리기 (#85): 기존 수량 수정 API(PATCH)로 이전 값을 다시 저장 → 서버가 초기화 표시 끔
+   * 이 행에서 고치던 값은 버림 (되돌린 값이 최종 수량이 됨)
+   */
+  const revert = async (item: DraftItem) => {
+    if (item.previousAdjusted == null) return;
+    setReverting(item.id);
+    setError('');
+    try {
+      draft.setData(await draftsApi.updateItem(draftId, item.id, item.previousAdjusted));
+      setEdits((current) => {
+        const { [item.id]: _dropped, ...rest } = current;
+        return rest;
+      });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '이전 수정값으로 되돌리지 못했어요.');
+    } finally {
+      setReverting(null);
+    }
+  };
+
   const supplierCreated = (supplier: Supplier) => {
     suppliers.setData((list) => [...list, supplier]);
     if (!suppliers.data) suppliers.reload();
@@ -103,18 +125,21 @@ function DraftDetailView({ draftId, onBack, onChanged }: { draftId: number; onBa
           // TODO(#65): 서버가 거래처별로 발주를 나누면 미지정 품목 제외 규칙 맞추기. 지금은 서버가 미지정도 발주 1건에 넣음
           const unassigned = current.items.filter((item) => !item.supplier);
           const blocked = editable && unassigned.length > 0;
-          // 추천이 바뀌어 사장님 수정값이 초기화된 품목 (지금 다시 고친 건 빼고)
-          const resetItems = current.items.filter((item) => item.suggestionChanged && item.previousAdjusted != null && edits[item.id] === undefined);
+          // 추천이 바뀌어 사장님 수정값이 초기화된 품목 (#85)
+          // 지금 다시 고치는 중이거나, 이미 이전 값과 같으면(되돌림 후 서버가 표시를 안 끈 경우) 빼고
+          const isReset = (item: DraftItem) => !!item.adjustmentReset && item.previousAdjusted != null && edits[item.id] === undefined && item.final !== item.previousAdjusted;
+          const resetItems = current.items.filter(isReset);
           return <>
             <div className="draft-title-line">
               <div><h1>{formatDate(dateOf(current))} 발주 초안</h1><p>{current.targetDate ? `${formatWeekday(current.targetDate)} 입고 예정 · ` : ''}AI가 {formatRelative(current.createdAt)}에 생성했어요.</p></div>
               <DraftStatusBadge status={current.status} />
             </div>
             <div className="draft-ai-notice"><span><Icon name="sparkle" size={20} /></span><div><strong>예상 수요를 분석한 발주 초안이에요</strong><p>판매 추세, 요일, 날씨와 현재 재고를 함께 분석했습니다. 최종 수량을 확인하고 승인해주세요.</p></div></div>
-            {editable && resetItems.length > 0 && (
+            {resetItems.length > 0 && (
               <div className="draft-reset-notice" role="status">
                 <Icon name="refresh" size={18} />
-                <div><strong>AI 추천이 바뀌어 고친 수량을 초기화한 품목이 {resetItems.length}개 있어요</strong><p>새 추천 수량으로 바뀌었어요. 예전 수량이 맞으면 최종 수량을 다시 고쳐주세요.</p></div>
+                <div><strong>AI 추천이 바뀌어 고친 수량을 초기화한 품목이 {resetItems.length}개 있어요</strong>
+                  <p>{editable ? '새 추천 수량으로 바뀌었어요. 예전 수량이 맞으면 품목 아래 "이전 수정값으로 되돌리기"를 눌러주세요.' : '이 초안은 새 추천 수량으로 처리됐어요.'}</p></div>
               </div>
             )}
             {blocked && (
@@ -132,9 +157,10 @@ function DraftDetailView({ draftId, onBack, onChanged }: { draftId: number; onBa
                     const final = finalOf(item.id, item.final);
                     const changed = final !== item.recommended;
                     const expanded = expandedId === item.id;
+                    const reset = isReset(item);
                     return (
                       <Fragment key={item.id}>
-                        <tr className={`draft-item-row ${expanded ? 'expanded' : ''} ${!item.supplier ? 'unassigned-row' : ''}`} onClick={() => setExpandedId(expanded ? null : item.id)}>
+                        <tr className={`draft-item-row ${expanded ? 'expanded' : ''} ${!item.supplier ? 'unassigned-row' : ''} ${reset ? 'reset-row' : ''}`} onClick={() => setExpandedId(expanded ? null : item.id)}>
                           <td><div className="inventory-name"><span>{item.name.slice(0, 1)}</span><div><strong>{item.name}</strong><small>{item.detail}</small></div></div></td>
                           <td className="right">{qty(item.stock, item.unit)}</td>
                           <td className="right"><strong>{qty(item.demand, item.unit)}</strong></td>
@@ -143,8 +169,6 @@ function DraftDetailView({ draftId, onBack, onChanged }: { draftId: number; onBa
                           <td className="right" onClick={(event) => event.stopPropagation()}>
                             <div className={`final-qty-input ${changed ? 'changed' : ''}`}><input type="number" min="0" step="1" value={final} disabled={!editable || saving} onChange={(event) => setEdits((current) => ({ ...current, [item.id]: Number(event.target.value) }))} /><span>{item.unit}</span></div>
                             {changed && <small className="changed-label">추천값에서 변경됨</small>}
-                            {!changed && item.suggestionChanged && item.previousAdjusted != null && edits[item.id] === undefined &&
-                              <small className="reset-label">추천이 바뀌어 수정값을 초기화했어요 ({item.previousAdjusted.toLocaleString()} → {item.final.toLocaleString()})</small>}
                           </td>
                           <td>{item.unit}</td>
                           <td onClick={(event) => event.stopPropagation()}>{item.supplier ? <span className="supplier-name"><i />{item.supplier}</span>
@@ -153,6 +177,16 @@ function DraftDetailView({ draftId, onBack, onChanged }: { draftId: number; onBa
                             : <StatusBadge tone="warning">미지정</StatusBadge>}</td>
                           <td><button className="expand-button" aria-label="AI 예측 근거 보기"><Icon name="chevron" size={17} /></button></td>
                         </tr>
+                        {/* 수정값 초기화 안내 줄 (#85): 이전 수정값 → 새 추천값 + 되돌리기 */}
+                        {reset && item.previousAdjusted != null && <tr className="reset-strip-row"><td colSpan={8}>
+                          <div className="reset-strip">
+                            <span className="reset-badge"><Icon name="refresh" size={14} /> 추천이 바뀌어 수정값을 초기화했어요</span>
+                            <span className="reset-values">이전 수정값 <b>{item.previousAdjusted.toLocaleString()} {item.unit}</b><Icon name="arrow" size={14} />추천 <strong>{item.recommended.toLocaleString()} {item.unit}</strong></span>
+                            {editable && <button type="button" className="reset-revert-button" disabled={saving || reverting !== null || assigning !== null} onClick={() => void revert(item)}>
+                              {reverting === item.id ? '되돌리는 중...' : `이전 수정값(${item.previousAdjusted.toLocaleString()} ${item.unit})으로 되돌리기`}
+                            </button>}
+                          </div>
+                        </td></tr>}
                         {expanded && <tr className="prediction-row"><td colSpan={8}>
                           <div className="prediction-panel">
                             <div className="prediction-panel-title"><span><Icon name="sparkle" size={17} /></span><div><strong>AI 예측 근거</strong>{item.demand !== null && <p>{item.name}의 예측 수요는 <b>{item.demand} {item.unit}</b>이에요.</p>}</div></div>
@@ -181,7 +215,7 @@ function DraftDetailView({ draftId, onBack, onChanged }: { draftId: number; onBa
               {error && <p className="form-error"><Icon name="alert" size={16} />{error}</p>}
               <div className="draft-total-info"><span>총 예상 발주 금액<small>{blocked ? `거래처 미지정 품목 ${unassigned.length}개를 먼저 지정해주세요` : changedCount > 0 ? `${changedCount}개 품목 수량 변경됨` : '모든 추천 수량을 확인해주세요'}</small></span><strong>{formatWon(total)} {total !== null && <small>원</small>}</strong></div>
               {editable
-                ? <div className="draft-decision-buttons"><button disabled={saving} onClick={() => void decide(current, 'rejected')}>반려</button><button disabled={saving || current.items.length === 0 || blocked || assigning !== null} title={blocked ? '거래처 미지정 품목을 먼저 지정해주세요' : undefined} onClick={() => void decide(current, 'approved')}><Icon name="check" size={18} /> {saving ? '처리 중...' : '승인하고 발주하기'}</button></div>
+                ? <div className="draft-decision-buttons"><button disabled={saving || reverting !== null} onClick={() => void decide(current, 'rejected')}>반려</button><button disabled={saving || current.items.length === 0 || blocked || assigning !== null || reverting !== null} title={blocked ? '거래처 미지정 품목을 먼저 지정해주세요' : undefined} onClick={() => void decide(current, 'approved')}><Icon name="check" size={18} /> {saving ? '처리 중...' : '승인하고 발주하기'}</button></div>
                 : <div className="decision-complete"><Icon name={current.status === 'approved' ? 'check' : 'alert'} size={19} /><span>이 초안은 <strong>{DRAFT_STATUS_LABEL[current.status]}</strong> 처리되었습니다.</span></div>}
             </div>
           </>;
@@ -227,7 +261,8 @@ export function DraftsPage({ onChanged }: { onChanged?: () => void }) {
             <section className="draft-cards">
               {visible.length === 0 && <EmptyState icon="draft" title="해당 상태의 초안이 없어요" />}
               {visible.map((draft) => <article key={draft.id} className={`draft-card draft-${DRAFT_STATUS_LABEL[draft.status]}`}>
-                <div className="draft-date"><span>{formatDayOfMonth(dateOf(draft))}</span><p><strong>{formatDate(dateOf(draft))}</strong><small>{draft.targetDate ? `${formatWeekday(draft.targetDate)} 입고 · ` : ''}{formatRelative(draft.createdAt)} 생성</small></p></div>
+                <div className="draft-date"><span>{formatDayOfMonth(dateOf(draft))}</span><p><strong>{formatDate(dateOf(draft))}</strong><small>{draft.targetDate ? `${formatWeekday(draft.targetDate)} 입고 · ` : ''}{formatRelative(draft.createdAt)} 생성</small>
+                  {draft.status === 'pending' && !!draft.resetCount && <em className="reset-chip"><Icon name="refresh" size={12} /> 수정값 초기화 {draft.resetCount}개</em>}</p></div>
                 <div className="draft-card-stat"><span>품목 수</span><strong>{draft.itemCount}<small>개</small></strong></div>
                 <div className="draft-card-stat amount-stat"><span>예상 발주 금액</span><strong>{formatWon(draft.amount)}{draft.amount !== null && <small>원</small>}</strong></div>
                 <DraftStatusBadge status={draft.status} />
