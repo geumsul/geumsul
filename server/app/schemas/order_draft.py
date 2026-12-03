@@ -34,7 +34,7 @@ class OrderDraftItemResponse(BaseModel):
     # ---- 재생성 시 오래된 수정값 처리 (#78) ----
     adjusted_base_quantity: Optional[Quantity] = None      # 사장님이 고칠 때의 추천 수량
     previous_adjusted_quantity: Optional[Quantity] = None  # 재생성으로 초기화된 사장님 수정값 (다시 고치면 null)
-    suggestion_changed: bool = False                       # true = 추천이 바뀌어 수정값을 초기화함 → 화면에 알림
+    adjustment_reset: bool = False                         # true = 추천이 바뀌어 수정값을 초기화함 → 화면에 알림
 
     # ---- 계산 근거 (#65) ----
     forecast_qty: Optional[Quantity] = None    # 기간 내 예측 재료 수요

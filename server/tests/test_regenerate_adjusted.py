@@ -1,7 +1,7 @@
 """초안 재생성 시 오래된 사장님 수정값 처리 (#78, PM 결정 A안).
 
 - 새 추천 수량 == 고칠 때의 추천 수량 → 수정값 유지
-- 다르면 → 수정값 초기화 (새 추천 수량으로 발주), previous_adjusted_quantity·suggestion_changed 로 알림,
+- 다르면 → 수정값 초기화 (새 추천 수량으로 발주), previous_adjusted_quantity·adjustment_reset 로 알림,
   이력에 REGENERATE_RESET 기록
 """
 from decimal import Decimal
@@ -69,7 +69,7 @@ def test_adjust_saves_suggestion_at_that_time(client):
     assert item["adjusted_quantity"] == 2000
     assert item["adjusted_base_quantity"] == 1000
     assert item["previous_adjusted_quantity"] is None
-    assert item["suggestion_changed"] is False
+    assert item["adjustment_reset"] is False
 
     logs = history(client, headers, draft_id)
     assert [log["change_type"] for log in logs] == ["OWNER_EDIT"]
@@ -92,7 +92,7 @@ def test_regenerate_resets_adjusted_when_suggestion_changes(client):
     assert item["adjusted_quantity"] is None
     assert item["adjusted_base_quantity"] is None
     assert item["previous_adjusted_quantity"] == 2000
-    assert item["suggestion_changed"] is True
+    assert item["adjustment_reset"] is True
     assert item["quantity"] == 6000  # 최종 수량 = 새 추천값
 
     logs = history(client, headers, draft_id)
@@ -123,7 +123,7 @@ def test_adjust_after_reset_clears_notice(client):
     assert item["adjusted_quantity"] == 7000
     assert item["adjusted_base_quantity"] == 6000
     assert item["previous_adjusted_quantity"] is None
-    assert item["suggestion_changed"] is False
+    assert item["adjustment_reset"] is False
 
     logs = history(client, headers, draft_id)
     assert [log["change_type"] for log in logs] == ["OWNER_EDIT", "REGENERATE_RESET", "OWNER_EDIT"]
@@ -166,7 +166,7 @@ def test_unadjusted_item_is_just_updated(client):
     body = generate(client, headers)
     item = body["draft"]["items"][0]
     assert item["suggested_quantity"] == 6000
-    assert item["suggestion_changed"] is False and item["previous_adjusted_quantity"] is None
+    assert item["adjustment_reset"] is False and item["previous_adjusted_quantity"] is None
     assert body["reset_item_ids"] == []
     assert history(client, headers, draft_id) == []
 

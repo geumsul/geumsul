@@ -218,7 +218,7 @@ def test_regenerate_updates_same_pending_draft_and_keeps_adjusted(client):
     assert item["suggested_quantity"] == 1000
     assert item["adjusted_quantity"] == 2000
     assert item["adjusted_base_quantity"] == 1000
-    assert item["suggestion_changed"] is False
+    assert item["adjustment_reset"] is False
     assert body["reset_item_ids"] == []
 
 

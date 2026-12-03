@@ -89,7 +89,7 @@ def draft_item_view(item: OrderDraftItem, products: dict[int, dict]) -> dict:
         "adjusted_quantity": item.adjusted_quantity,
         "adjusted_base_quantity": item.adjusted_base_quantity,
         "previous_adjusted_quantity": item.previous_adjusted_quantity,
-        "suggestion_changed": item.previous_adjusted_quantity is not None,
+        "adjustment_reset": item.previous_adjusted_quantity is not None,
         "quantity": quantity,
         "forecast_qty": item.forecast_qty,
         "current_stock": item.current_stock,
