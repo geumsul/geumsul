@@ -45,4 +45,8 @@
 | Cocoa | 0.63 | 0.64 | 243.0 |
 | Espresso | 0.35 | 0.73 | 134.0 |
 
-그래프: daily_total.png, weekday_pattern.png, monthly.png, menu_sparsity.png
+## 5. 그래프
+![daily total](daily_total.png)
+![weekday pattern](weekday_pattern.png)
+![monthly](monthly.png)
+![menu sparsity](menu_sparsity.png)

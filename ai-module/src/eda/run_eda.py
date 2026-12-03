@@ -160,7 +160,11 @@ def main() -> None:
         "## 4. 메뉴별 판매량과 판매 0인 날 비율",
         to_md(stats.round(2)),
         "",
-        "그래프: daily_total.png, weekday_pattern.png, monthly.png, menu_sparsity.png",
+        "## 5. 그래프",
+        "![daily total](daily_total.png)",
+        "![weekday pattern](weekday_pattern.png)",
+        "![monthly](monthly.png)",
+        "![menu sparsity](menu_sparsity.png)",
     ]
     (out_dir / "summary.md").write_text("\n".join(lines), encoding="utf-8")
 
