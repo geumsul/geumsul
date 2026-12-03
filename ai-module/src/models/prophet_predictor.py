@@ -3,15 +3,22 @@
 - 예측 대상: 메뉴 판매량 (menu_id 기준). 재료 수요는 서버가 레시피(menu_recipes)로 환산한다.
 - 판매 이력이 COLD_START_DAYS 미만이면 규칙 기반(평균 x 요일 가중치)으로 예측하고
   is_cold_start=True 로 표시한다. 이때 lower_qty / upper_qty 는 None.
-- 출력 형식은 #58 forecasts bulk API 의 items 와 맞춘다:
-  store_id, menu_id, ds, predicted_qty, lower_qty, upper_qty, is_cold_start
+- menu_id 는 서버 menus.id 기준으로 출력한다.
+  시뮬레이션 데이터는 menu_id 1~10 을 고정으로 쓰므로 menu_mapping.csv
+  (store_id, sim_menu_id, server_menu_id)로 서버 menu_id 로 바꾼다.
+  서버 sales 데이터로 학습할 때는 매핑 없이 그대로 쓴다.
+- 결과는 #58 적재 API(POST /api/v1/forecasts/bulk) 바디로 바꿀 수 있다:
+  {"store_id", "model_version": {...}, "items": [{menu_id, ds, predicted_qty, lower_qty, upper_qty, is_cold_start}]}
+  요청 1번 = 매장 1개.
 
 실행 (ai-module 폴더에서):
     python src/models/prophet_predictor.py
-    python src/models/prophet_predictor.py --csv data/simulated/sales.csv --store-id 1 --days 7
+    python src/models/prophet_predictor.py --menu-mapping config/menu_mapping.example.csv --payload-out data/simulated/payload.json
 """
 import argparse
+import json
 import logging
+from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import Optional
@@ -29,6 +36,9 @@ COLD_START_DAYS = 28
 # 출처: 서울시 상권분석서비스(추정매출-서울시) 커피-음료 매출 건수, 최근 4개 분기(2025년 3분기~2026년 2분기) 평균
 # 계산: src/features/weekday_weights.py
 WEEKDAY_WEIGHTS = [1.01, 1.06, 1.07, 1.08, 1.11, 0.91, 0.76]
+
+# 적재 API 의 model_version.name (서버 model_versions 테이블)
+MODEL_NAME = "menu_demand"
 
 OUTPUT_COLUMNS = ["store_id", "menu_id", "ds", "predicted_qty", "lower_qty", "upper_qty", "is_cold_start"]
 
@@ -90,14 +100,76 @@ def forecast_menu(series: pd.DataFrame, days: int) -> tuple[pd.DataFrame, bool]:
     return forecast_prophet(series, days), False
 
 
+def load_menu_mapping(mapping_path: str) -> dict[tuple[int, int], int]:
+    """menu_mapping.csv (store_id, sim_menu_id, server_menu_id) → {(store_id, sim_menu_id): server_menu_id}."""
+    mapping = pd.read_csv(mapping_path, encoding="utf-8-sig")
+    return {
+        (int(row.store_id), int(row.sim_menu_id)): int(row.server_menu_id)
+        for row in mapping.itertuples(index=False)
+    }
+
+
+def apply_menu_mapping(df: pd.DataFrame, mapping_path: str) -> pd.DataFrame:
+    """시뮬레이션 menu_id → 서버 menus.id. 매핑이 없는 메뉴가 있으면 에러 (서버에서 400 이 나기 전에 막음)."""
+    mapping = load_menu_mapping(mapping_path)
+    keys = list(zip(df["store_id"].astype(int), df["menu_id"].astype(int)))
+    missing = sorted({k for k in keys if k not in mapping})
+    if missing:
+        raise ValueError(f"menu_mapping 에 없는 (store_id, sim_menu_id): {missing}")
+    mapped = df.copy()
+    mapped["menu_id"] = [mapping[k] for k in keys]
+    return mapped
+
+
+def make_model_version(version: Optional[str] = None, metrics: Optional[dict] = None, activate: bool = True) -> dict:
+    """적재 API 의 model_version. version 을 안 주면 오늘 날짜(예: 2026.12.03)."""
+    now = datetime.now(timezone.utc)
+    return {
+        "name": MODEL_NAME,
+        "version": version or now.strftime("%Y.%m.%d"),
+        "algorithm": "prophet",
+        "metrics": metrics or {},
+        "trained_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "activate": activate,
+    }
+
+
+def _to_json_number(val) -> Optional[float]:
+    # Decimal 은 JSON 으로 바로 못 보내서 float 로 변환 (이미 소수 3자리로 맞춰져 있음)
+    return None if val is None or pd.isna(val) else float(val)
+
+
+def to_bulk_payloads(forecast_df: pd.DataFrame, model_version: dict) -> list[dict]:
+    """run_forecast 결과 → 매장별 적재 바디 목록. 요청 1번 = 매장 1개."""
+    payloads = []
+    for store_id, store_df in forecast_df.groupby("store_id"):
+        items = [
+            {
+                "menu_id": int(row.menu_id),
+                "ds": str(row.ds),
+                "predicted_qty": _to_json_number(row.predicted_qty),
+                "lower_qty": _to_json_number(row.lower_qty),
+                "upper_qty": _to_json_number(row.upper_qty),
+                "is_cold_start": bool(row.is_cold_start),
+            }
+            for row in store_df.itertuples(index=False)
+        ]
+        payloads.append({"store_id": int(store_id), "model_version": model_version, "items": items})
+    return payloads
+
+
 def run_forecast(
     csv_path: str,
     store_id: int,
     menu_id: Optional[int] = None,
     days: int = 7,
     output_path: Optional[str] = None,
+    menu_mapping_path: Optional[str] = None,
 ) -> pd.DataFrame:
-    """매장의 메뉴별 향후 days일 판매량 예측. menu_id 를 주면 그 메뉴만 예측한다."""
+    """매장의 메뉴별 향후 days일 판매량 예측. menu_id 를 주면 그 메뉴만 예측한다.
+
+    menu_mapping_path 를 주면 출력 menu_id 를 서버 menus.id 로 바꾼다 (시뮬레이션 데이터용).
+    """
     df = load_sales(csv_path)
     store_id = int(store_id)
 
@@ -126,6 +198,8 @@ def run_forecast(
         results.append(result)
 
     final_df = pd.concat(results, ignore_index=True)[OUTPUT_COLUMNS]
+    if menu_mapping_path:
+        final_df = apply_menu_mapping(final_df, menu_mapping_path)
 
     # 출력 CSV 저장 시 BOM 제거 (순수 utf-8 사용)
     if output_path:
@@ -143,12 +217,24 @@ def main() -> None:
     parser.add_argument("--menu-id", type=int, default=None, help="특정 메뉴만 예측 (생략하면 전체 메뉴)")
     parser.add_argument("--days", type=int, default=7, help="예측 일수")
     parser.add_argument("--output", type=str, default="data/simulated/forecast.csv", help="결과 CSV 저장 경로")
+    parser.add_argument("--menu-mapping", type=str, default=None, help="시뮬레이션 menu_id → 서버 menu_id 매핑 CSV")
+    parser.add_argument("--payload-out", type=str, default=None, help="적재 API 바디(JSON) 저장 경로")
     args = parser.parse_args()
 
-    predictions = run_forecast(args.csv, args.store_id, args.menu_id, args.days, args.output)
+    predictions = run_forecast(
+        args.csv, args.store_id, args.menu_id, args.days, args.output, menu_mapping_path=args.menu_mapping
+    )
     print(f"=== [OrderFit AI] 매장 {args.store_id} 향후 {args.days}일 메뉴별 예상 판매량 ===")
     print(predictions.to_string(index=False))
+
+    if args.payload_out:
+        payloads = to_bulk_payloads(predictions, make_model_version())
+        out_file = Path(args.payload_out)
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        out_file.write_text(json.dumps(payloads, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"\n적재 바디 저장: {out_file.resolve()} (매장 {len(payloads)}개)")
 
 
 if __name__ == "__main__":
     main()
+    
