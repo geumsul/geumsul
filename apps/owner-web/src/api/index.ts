@@ -421,15 +421,13 @@ type DraftItemResponse = {
   unitPrice?: number | null;
   packSize?: number | null;
   // 초안 재생성 때 추천값이 바뀌어 수정값이 초기화됐으면 true + 예전 수정값 (#78, #85)
-  // TODO(#78): 필드명 확정되면 하나만 남기기. 지금은 adjustment_reset / suggestion_changed 둘 다 받음
   adjustmentReset?: boolean | null;
-  suggestionChanged?: boolean | null;
   previousAdjustedQuantity?: number | null;
 };
 type DraftResponse = { id: number; status: string; createdAt: string; itemCount?: number; totalAmount?: number | null; items?: DraftItemResponse[] };
 
-/** 수정값 초기화 여부 (필드명 확정 전이라 두 이름 다 봄) */
-const isReset = (line: DraftItemResponse) => !!(line.adjustmentReset ?? line.suggestionChanged);
+/** 수정값 초기화 여부 (서버 adjustment_reset, #78) */
+const isReset = (line: DraftItemResponse) => !!line.adjustmentReset;
 
 const toDraftSummary = (draft: DraftResponse): DraftSummary => ({
   id: draft.id,
