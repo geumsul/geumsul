@@ -1,0 +1,20 @@
+# scripts/ 의 셸 스크립트(배포 등)가 바뀐 PR / push 마다 문법 검사 (#98)
+# server-ci 는 server/** 변경에만 돌기 때문에 따로 둔다
+name: scripts-ci
+
+on:
+  push:
+    branches: [main, develop]
+    paths: ["scripts/**", ".github/workflows/scripts-ci.yml"]
+  pull_request:
+    paths: ["scripts/**", ".github/workflows/scripts-ci.yml"]
+
+jobs:
+  shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: bash -n (문법)
+        run: for f in scripts/*.sh; do bash -n "$f"; done
+      - name: shellcheck
+        run: shellcheck scripts/*.sh
