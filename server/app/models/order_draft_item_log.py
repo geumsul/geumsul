@@ -4,11 +4,17 @@
 - suggested_quantity: AI 가 처음 추천한 수량
 - before_quantity / after_quantity: 이번 수정 직전·직후 수량
 → "AI 가 몇 개를 추천했는데 사장님은 몇 개로 고쳤는가"를 학습에 쓸 수 있다.
+
+change_type (#78)
+- OWNER_EDIT: 사장님 수정 (학습 데이터)
+- REGENERATE_RESET: 초안 재생성 때 추천 수량이 바뀌어 서버가 사장님 수정값을 초기화한 기록
+  (before = 초기화된 수정값, after = 새 추천 수량, changed_by = NULL). 학습할 때는 빼야 한다.
 """
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, Numeric
+from sqlalchemy import Column, DateTime, Enum, ForeignKey, Integer, Numeric
 from sqlalchemy.sql import func
 
 from app.db.base import Base
+from app.models.enums import DraftItemLogChangeType, enum_values
 
 
 class OrderDraftItemLog(Base):
@@ -33,4 +39,18 @@ class OrderDraftItemLog(Base):
     after_quantity = Column(Numeric(12, 3), nullable=False)      # 수정 후 수량
 
     changed_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)  # 수정한 사장님
+    change_type = Column(
+        Enum(
+            DraftItemLogChangeType,
+            name="draft_item_log_change_type",
+            native_enum=False,
+            create_constraint=True,
+            values_callable=enum_values,
+            length=20,
+            validate_strings=True,
+        ),
+        nullable=False,
+        default=DraftItemLogChangeType.OWNER_EDIT,
+        server_default=DraftItemLogChangeType.OWNER_EDIT.value,
+    )
     created_at = Column(DateTime(timezone=True), server_default=func.now())

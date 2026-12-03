@@ -214,7 +214,12 @@ def test_regenerate_updates_same_pending_draft_and_keeps_adjusted(client):
     item = draft["items"][0]
     assert item["id"] == item_id
     assert item["current_stock"] == 600       # 근거는 갱신
-    assert item["adjusted_quantity"] == 2000  # 사장님 수정값은 유지
+    # 재고 600 → 부족분 680 → 여전히 1000 추천. 추천이 그대로라 사장님 수정값 유지 (#78)
+    assert item["suggested_quantity"] == 1000
+    assert item["adjusted_quantity"] == 2000
+    assert item["adjusted_base_quantity"] == 1000
+    assert item["adjustment_reset"] is False
+    assert body["reset_item_ids"] == []
 
 
 def test_regenerate_removes_items_no_longer_short(client):
@@ -252,6 +257,7 @@ def test_nothing_to_order(client):
         "created": False,
         "draft": None,
         "skipped_menus": [],
+        "reset_item_ids": [],
     }
 
 

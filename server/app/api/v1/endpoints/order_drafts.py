@@ -28,7 +28,9 @@ def generate_order_draft(store: CurrentStore, db: DbSession):
     - 품목별 기간 = 리드타임 + 발주주기 (오늘부터)
     - 예측 재료 수요 = Σ (기간 내 메뉴별 예측 판매량 × 레시피 사용량), 활성 모델 버전만
     - 부족분 = max(0, 예측 재료 수요 + 안전재고 − 현재 재고 − 입고 예정) → 묶음 단위로 올림
-    - 오늘 대기(PENDING) 중인 초안이 있으면 새로 만들지 않고 갱신 (사장님이 고친 수량은 유지)
+    - 오늘 대기(PENDING) 중인 초안이 있으면 새로 만들지 않고 갱신
+    - 사장님이 고친 수량: 추천이 그대로면 유지, 바뀌었으면 초기화 (#78).
+      초기화한 품목은 reset_item_ids, 품목의 adjustment_reset·previous_adjusted_quantity 로 알려 줌
     - 예측이 없는 메뉴는 skipped_menus 로 알려 줌
     """
     return DraftGenerationService.generate(db, store.id)

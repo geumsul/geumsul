@@ -24,6 +24,12 @@ class ProductCategory(str, enum.Enum):
     ETC = "etc"          # 기타
 
 
+class DraftItemLogChangeType(str, enum.Enum):
+    """초안 수량 변경 이력의 종류 (#78)."""
+    OWNER_EDIT = "OWNER_EDIT"              # 사장님이 수량을 고침 (PATCH /order-drafts/{id}/items/{item_id})
+    REGENERATE_RESET = "REGENERATE_RESET"  # 재생성 때 추천 수량이 바뀌어 사장님 수정값을 초기화함 (서버가 기록)
+
+
 # 화면 표시용 한글 이름 (GET /products/options 응답)
 PRODUCT_UNIT_LABELS = {
     ProductUnit.G: "g",

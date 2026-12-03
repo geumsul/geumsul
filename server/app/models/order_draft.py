@@ -28,6 +28,13 @@ class OrderDraftItem(Base):
     suggested_quantity = Column(Numeric(12, 3), nullable=False)  # 추천 수량 (부족분을 묶음 단위로 올림)
     adjusted_quantity = Column(Numeric(12, 3), nullable=True)    # 사장님이 수정한 수량 (수정 안했으면 None)
 
+    # ---- 재생성 시 오래된 수정값 처리 (#78) ----
+    # 사장님이 수량을 고칠 때의 추천 수량. 재생성 때 새 추천 수량이 이 값과 다르면 수정값을 초기화한다.
+    adjusted_base_quantity = Column(Numeric(12, 3), nullable=True)
+    # 재생성으로 초기화된 사장님 수정값 (화면에 "추천이 바뀌어 수정값을 초기화했어요 (2000 → 8000)" 표시용).
+    # 사장님이 다시 수량을 고치면 NULL 로 지운다.
+    previous_adjusted_quantity = Column(Numeric(12, 3), nullable=True)
+
     # ---- 계산 근거 (#65). 추천 수량 = 묶음 올림(max(0, forecast_qty + safety_stock - current_stock - incoming_qty))
     forecast_qty = Column(Numeric(12, 3), nullable=True)    # 기간(리드타임 + 발주주기) 내 예측 재료 수요
     current_stock = Column(Numeric(12, 3), nullable=True)   # 초안 만들 때 현재 재고
