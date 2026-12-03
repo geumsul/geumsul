@@ -16,9 +16,9 @@ const cup = warm
 /** 오늘 초안 품목 (카페). 가격은 기본 단위(g, ml, 개)당 원 */
 const todayItems: DraftItem[] = [
   { id: 1, productId: 1, name: '원두 (하우스 블렌드)', detail: '1봉 = 1,000g', stock: 2400, demand: 4300, recommended: 5000, final: 5000, unit: 'g', supplier: '빈스로스터리', price: 28, factors: [dayFactor(18, '커피'), { label: '최근 7일 판매 추세', value: 6, detail: '아메리카노 판매가 늘고 있어요' }, { label: '현재 재고 반영', value: -10, detail: '남은 원두 2,400g을 차감했어요' }] },
-  { id: 2, productId: 3, name: '우유', detail: '1팩 = 1,000ml', stock: 8000, demand: 14500, recommended: 9000, final: 9000, unit: 'ml', supplier: '서울우유대리점', price: 3, suggestionChanged: true, previousAdjusted: 6000, factors: [{ label: '안전재고 보충', value: 20, detail: '현재 재고가 안전재고보다 적어요' }, { label: '라떼류 판매 추세', value: 8, detail: '카페라떼, 바닐라라떼 주문이 늘었어요' }, { label: '유통기한 고려', value: -5, detail: '유통기한이 짧아 조금 적게 잡았어요' }] },
+  { id: 2, productId: 3, name: '우유', detail: '1팩 = 1,000ml', stock: 8000, demand: 14500, recommended: 9000, final: 9000, unit: 'ml', supplier: '서울우유대리점', price: 3, adjustmentReset: true, previousAdjusted: 6000, factors: [{ label: '안전재고 보충', value: 20, detail: '현재 재고가 안전재고보다 적어요' }, { label: '라떼류 판매 추세', value: 8, detail: '카페라떼, 바닐라라떼 주문이 늘었어요' }, { label: '유통기한 고려', value: -5, detail: '유통기한이 짧아 조금 적게 잡았어요' }] },
   { id: 3, productId: cup.productId, name: cup.name, detail: '1박스 = 1,000개', stock: 180, demand: 260, recommended: 1000, final: 1000, unit: '개', supplier: '패키지몰', price: warm ? 85 : 70, factors: [cup.factor, { label: '안전재고 보충', value: 12, detail: '현재 재고가 안전재고보다 적어요' }] },
-  { id: 4, productId: 6, name: '바닐라 시럽', detail: '1병 = 1,000ml', stock: 700, demand: 420, recommended: 1000, final: 1000, unit: 'ml', supplier: '카페유통', price: 12, factors: [{ label: '리드타임 반영', value: 10, detail: '주문 후 3일 걸려서 미리 채워둬요' }, { label: '최근 7일 판매 추세', value: 3, detail: '바닐라라떼 판매가 꾸준해요' }] },
+  { id: 4, productId: 6, name: '바닐라 시럽', detail: '1병 = 1,000ml', stock: 700, demand: 420, recommended: 1000, final: 1000, unit: 'ml', supplier: '카페유통', price: 12, adjustmentReset: true, previousAdjusted: 1500, factors: [{ label: '리드타임 반영', value: 10, detail: '주문 후 3일 걸려서 미리 채워둬요' }, { label: '최근 7일 판매 추세', value: 3, detail: '바닐라라떼 판매가 꾸준해요' }] },
   { id: 5, productId: 15, name: '치즈케이크', detail: '1판 = 12조각', stock: 4, demand: 9, recommended: 12, final: 12, unit: '조각', supplier: '브레드팩토리', price: 2900, factors: [dayFactor(20, '디저트'), { label: '유통기한 고려', value: -8, detail: '냉장 3일이라 한 판만 잡았어요' }] },
   { id: 6, productId: 14, name: '크루아상', detail: '1박스 = 20개', stock: 12, demand: 18, recommended: 20, final: 20, unit: '개', supplier: '브레드팩토리', price: 1400, factors: [dayFactor(22, '오전 디저트'), { label: '유통기한 고려', value: -12, detail: '당일 소진해야 해서 넉넉히 잡지 않았어요' }] },
 ];
@@ -50,7 +50,7 @@ function withTotals(draft: DraftDetail): DraftDetail {
   };
 }
 
-const toSummary = ({ items: _items, ...summary }: DraftDetail): DraftSummary => summary;
+const toSummary = ({ items, ...summary }: DraftDetail): DraftSummary => ({ ...summary, resetCount: items.filter((item) => item.adjustmentReset).length });
 
 function findDraft(id: number) {
   const draft = drafts.find((entry) => entry.id === id);
@@ -63,8 +63,8 @@ export const draftsMock = {
   get: (id: number) => withTotals(findDraft(id)),
   updateItem: (draftId: number, itemId: number, final: number) => {
     const draft = findDraft(draftId);
-    // 다시 고치면 초기화 안내는 끝 (서버도 수정하면 suggestion_changed 꺼짐)
-    draft.items = draft.items.map((item) => (item.id === itemId ? { ...item, final, suggestionChanged: false, previousAdjusted: null } : item));
+    // 다시 고치면(되돌리기 포함) 초기화 안내는 끝 (서버도 수정하면 adjustment_reset 꺼짐)
+    draft.items = draft.items.map((item) => (item.id === itemId ? { ...item, final, adjustmentReset: false, previousAdjusted: null } : item));
     return withTotals(draft);
   },
   setStatus: (id: number, status: DraftStatus) => {
