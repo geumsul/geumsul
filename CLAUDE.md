@@ -111,6 +111,9 @@ model → `app/models/__init__.py`에 등록 → `alembic revision --autogenerat
 - .env, 키, DB 비밀번호는 커밋·출력 금지. 예시는 .env.example에만
 - 로그인 실패 메시지는 계정 존재 여부를 드러내지 않게 통일 (회원가입 중복 409는 허용)
 
+## 문서 규칙
+- docs의 표는 바뀐 행만 수정한다. 표 전체 줄맞춤/공백 정리 금지 (PR 충돌 원인)
+
 ## 작업 흐름
 이슈 → develop 최신화 후 브랜치 → 코드 수정 → pytest + Swagger(/docs) 확인 → git status 후 파일 지정 add → 커밋·push → PR(base: develop) → 머지 후 브랜치 삭제 → 배포 시 학교 AWS EC2에서 pull 후 재기동
 - 작업을 시작하면 브랜치를 push하고 Draft PR(base: develop)을 먼저 연다 (누가 무엇을, 특히 어떤 마이그레이션을 작업 중인지 보이게)

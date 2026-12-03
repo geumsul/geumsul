@@ -54,4 +54,9 @@ export const menusMock = {
     menus[index] = { id, ...input };
     return toMenu(menus[index]);
   },
+  remove: (id: number) => {
+    const index = menus.findIndex((menu) => menu.id === id);
+    if (index < 0) throw new Error('메뉴를 찾을 수 없어요.');
+    menus.splice(index, 1);
+  },
 };

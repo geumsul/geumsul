@@ -7,7 +7,7 @@ export const SALES_CSV_TEMPLATE = `판매일자,메뉴명,판매수량\n${day(0)
 
 const history: SalesUploadResult[] = [
   { id: 4, fileName: `menu_sales_${day(-1)}.csv`, uploadedAt: at(-1, 23, 42), total: 12, success: 12, failed: 0, failures: [] },
-  { id: 3, fileName: `menu_sales_${day(-2)}.csv`, uploadedAt: at(-2, 23, 38), total: 12, success: 11, failed: 1, failures: [] },
+  { id: 3, fileName: `menu_sales_${day(-2)}.csv`, uploadedAt: at(-2, 23, 38), total: 12, success: 0, failed: 1, failures: [], rejected: true },
   { id: 2, fileName: `menu_sales_${day(-3)}.csv`, uploadedAt: at(-3, 23, 45), total: 11, success: 11, failed: 0, failures: [] },
   { id: 1, fileName: `menu_sales_${day(-4)}.csv`, uploadedAt: at(-4, 23, 41), total: 12, success: 12, failed: 0, failures: [] },
 ];
@@ -41,9 +41,11 @@ export const salesMock = {
       fileName: file.name,
       uploadedAt: new Date().toISOString(),
       total,
-      success: total - failures.length,
+      // 서버랑 똑같이: 한 줄이라도 틀리면 전체 저장 안 됨
+      success: failures.length ? 0 : total,
       failed: failures.length,
       failures,
+      rejected: failures.length > 0,
     };
     history.unshift(result);
     return result;

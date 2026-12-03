@@ -1,19 +1,24 @@
 /**
  * API 공통 설정
  * - VITE_USE_MOCK: true(기본값)면 mock, false면 실제 백엔드로 요청
- * - VITE_API_BASE_URL: 백엔드 주소 (기본 http://localhost:8000)
+ * - VITE_API_BASE_URL: 백엔드 주소 (기본 http://localhost:8000). /api/v1은 여기서 붙임
  * 화면 코드는 여기 말고 api/ 안의 함수(itemsApi.list 같은 거)만 부르면 됨
  */
 
 export const USE_MOCK = import.meta.env.VITE_USE_MOCK !== 'false';
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
+/** 서버 API는 전부 /api/v1 아래 있음. 목록·생성 경로는 끝에 / 붙여서 불러야 307 리다이렉트 안 생김 */
+const API_PREFIX = '/api/v1';
 
 /** API 에러. 화면에서 message 그대로 보여주면 됨 */
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** 서버가 준 detail 원본 (CSV 에러 행 목록처럼 화면에서 따로 쓸 때) */
+  detail: unknown;
+  constructor(status: number, message: string, detail: unknown = null) {
     super(message);
     this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -56,6 +61,12 @@ const NUMERIC_KEYS = new Set([
   'quantity', 'stock', 'safetyStock', 'demand', 'recommended', 'final', 'ordered', 'received',
   'price', 'amount', 'total', 'success', 'failed', 'itemCount', 'leadTimeDays', 'value',
   'weeklyOrderAmount', 'weeklyOrderChangeRate', 'temperature',
+  // 서버 필드 (#53)
+  'leadTime', 'suggestedQuantity', 'adjustedQuantity', 'currentQuantity', 'totalRows', 'created', 'updated',
+  'thisWeekOrderAmount', 'thisWeekOrderQuantity', 'todaySalesRevenue',
+  // numeric 컬럼이라 "1000.000"처럼 올 수 있는 것들 (묶음 단위·단가·합계·최소 주문 수량)
+  'packSize', 'unitPrice', 'totalAmount', 'actualQuantity', 'minOrderQuantity',
+  'previousAdjustedQuantity', 'adjustedBaseQuantity', 'forecastQty', 'currentStock',
 ]);
 
 function fromServer(value: unknown): unknown {
@@ -96,7 +107,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, { method: options.method ?? 'GET', headers, body });
+    response = await fetch(`${API_BASE_URL}${API_PREFIX}${path}`, { method: options.method ?? 'GET', headers, body });
   } catch {
     throw new ApiError(0, '서버에 연결할 수 없어요. 인터넷 연결이나 서버 상태를 확인해주세요.');
   }
@@ -107,9 +118,11 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   if (!response.ok) {
     // FastAPI는 에러 메시지를 detail에 넣어줌
     const detail = data && typeof data === 'object' && 'detail' in data ? (data as { detail: unknown }).detail : null;
-    const message = typeof detail === 'string' ? detail : `요청을 처리하지 못했어요. (${response.status})`;
+    // 422면 detail이 배열로 옴 ([{ msg, loc }]). 첫 번째 msg 보여줌
+    const firstMsg = Array.isArray(detail) && detail[0] && typeof detail[0] === 'object' && 'msg' in detail[0] ? String((detail[0] as { msg: unknown }).msg) : null;
+    const message = typeof detail === 'string' ? detail : firstMsg ? `입력값을 확인해주세요. (${firstMsg})` : `요청을 처리하지 못했어요. (${response.status})`;
     if (response.status === 401) tokenStorage.clear();
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, message, detail);
   }
   return fromServer(data) as T;
 }

@@ -1,8 +1,10 @@
-from tests.utils import auth_headers, owner_with_store
+from tests.utils import auth_headers, default_supplier_id, owner_with_store
 
 
 def create_product(client, headers, name="양파", safety_stock=5) -> int:
-    res = client.post("/api/v1/products/", json={"name": name, "unit": "g", "safety_stock": safety_stock}, headers=headers)
+    # 거래처가 있어야 발주(승인)까지 할 수 있다 (#65)
+    body = {"name": name, "unit": "g", "safety_stock": safety_stock, "supplier_id": default_supplier_id(client, headers)}
+    res = client.post("/api/v1/products/", json=body, headers=headers)
     assert res.status_code == 201, res.text
     return res.json()["id"]
 

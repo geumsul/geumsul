@@ -3,10 +3,23 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models.enums import ProductUnit
+from app.models.enums import DraftItemLogChangeType, ProductUnit
 from app.schemas.common import Quantity
+from app.schemas.order import OrderResponse
 
 DraftStatus = Literal["PENDING", "APPROVED", "REJECTED"]
+
+
+class ExplanationFactor(BaseModel):
+    feature: str                    # 요인 키 (예: "forecast_demand", "menu:아메리카노", "current_stock")
+    label: str                      # 화면에 보여줄 설명 (예: "아메리카노 예측 120잔")
+    effect: Optional[float] = None  # 추천 수량에 준 영향 (+ 늘림 / - 줄임, 재료 단위)
+
+
+class Explanation(BaseModel):
+    """예측 근거 (#65, predict_reason 대체)."""
+    factors: List[ExplanationFactor] = []
+    cold_start: bool = False        # 판매 이력이 부족해 대체 방식으로 예측한 메뉴가 섞였으면 true
 
 
 class OrderDraftItemResponse(BaseModel):
@@ -15,9 +28,20 @@ class OrderDraftItemResponse(BaseModel):
     id: int
     draft_id: int
     product_id: int
-    suggested_quantity: Quantity                    # AI 추천 수량
+    suggested_quantity: Quantity                    # 추천 수량
     adjusted_quantity: Optional[Quantity] = None    # 사장님 수정 수량 (수정 안 했으면 null)
-    predict_reason: Optional[str] = None       # AI 예측 근거
+
+    # ---- 재생성 시 오래된 수정값 처리 (#78) ----
+    adjusted_base_quantity: Optional[Quantity] = None      # 사장님이 고칠 때의 추천 수량
+    previous_adjusted_quantity: Optional[Quantity] = None  # 재생성으로 초기화된 사장님 수정값 (다시 고치면 null)
+    adjustment_reset: bool = False                         # true = 추천이 바뀌어 수정값을 초기화함 → 화면에 알림
+
+    # ---- 계산 근거 (#65) ----
+    forecast_qty: Optional[Quantity] = None    # 기간 내 예측 재료 수요
+    current_stock: Optional[Quantity] = None   # 현재 재고 (초안 만들 때)
+    incoming_qty: Optional[Quantity] = None    # 입고 예정
+    safety_stock: Optional[Quantity] = None    # 안전재고 (초안 만들 때)
+    explanation: Optional[Explanation] = None  # 예측 근거 (predict_reason 대체)
 
     # ---- 프론트 표시용 (#54) ----
     quantity: Optional[Quantity] = None        # 최종 수량 (수정값, 없으면 추천값)
@@ -52,12 +76,13 @@ class OrderDraftItemLogResponse(BaseModel):
 
     id: int
     draft_id: int
-    item_id: int
+    item_id: Optional[int] = None  # 초안 재생성으로 품목이 빠지면 null (이력은 보존, #65)
     product_id: int
     suggested_quantity: Quantity  # AI 추천 수량
     before_quantity: Quantity     # 수정 전
     after_quantity: Quantity      # 수정 후
     changed_by: Optional[int] = None
+    change_type: DraftItemLogChangeType = DraftItemLogChangeType.OWNER_EDIT  # OWNER_EDIT / REGENERATE_RESET (#78)
     created_at: Optional[datetime] = None
 
 
@@ -67,6 +92,22 @@ class DummyDraftResult(BaseModel):
     item_id: int
 
 
+class SkippedMenu(BaseModel):
+    menu_id: int
+    menu_name: str
+
+
+class DraftGenerateResult(BaseModel):
+    """POST /order-drafts/generate 응답 (#65)."""
+    message: str
+    created: bool                              # true = 새 초안 / false = 오늘 대기 중인 초안을 갱신했거나 만들 게 없음
+    draft: Optional[OrderDraftResponse] = None  # 부족한 재료가 없고 오늘 초안도 없으면 null
+    skipped_menus: List[SkippedMenu] = []       # 예측이 없어 계산에서 빠진 메뉴
+    reset_item_ids: List[int] = []              # 추천이 바뀌어 사장님 수정값을 초기화한 품목 id (#78)
+
+
 class DraftApproveResponse(OrderDraftResponse):
-    """승인 결과 = 초안 + 자동 생성된 발주 id"""
-    order_id: int
+    """승인 결과 = 초안 + 거래처별로 나눠 생성된 발주들 (#65)."""
+    order_id: int                         # 첫 번째 발주 id (예전 응답과 호환용, 새 코드는 order_ids 사용)
+    order_ids: List[int] = []             # 생성된 발주 id 전부 (거래처 id 순)
+    orders: List[OrderResponse] = []      # 생성된 발주 상세

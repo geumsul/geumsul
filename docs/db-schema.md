@@ -1,6 +1,6 @@
 # DB 스키마
 
-> 기준: `server/app/models/*` + Alembic head `d2f8a6c4e913` (2026-12-01 시점 코드)
+> 기준: `server/app/models/*` + Alembic head `b7d2f4a9c613` (2026-12-03 시점 코드)
 > 실제 DB는 PostgreSQL (로컬: Docker PostgreSQL / 테스트 서버: AWS RDS). 스키마 변경은 **Alembic으로만** 합니다.
 
 팀 DB 규칙과 다른 부분은 각 표에 **⚠️ 리팩터 예정**으로 표시하고, 맨 아래 [규칙과 다른 점](#규칙과-다른-점-리팩터-예정)에 모아 두었습니다.
@@ -10,6 +10,8 @@
 ```
 users 1 ── 1 stores                      (stores.owner_id, unique)
 stores 1 ── N suppliers                  (FK, ON DELETE CASCADE)
+suppliers 1 ── N products               (products.supplier_id, FK, ON DELETE SET NULL, #65)
+suppliers 1 ── N orders                 (orders.supplier_id, FK, ON DELETE SET NULL — 발주 시점 거래처, #80)
 stores 1 ── N products / inventory / inventory_logs / sales / sales_uploads
              / order_drafts / orders / alerts / order_draft_item_logs
                                          (FK, ON DELETE RESTRICT — 데이터가 있는 매장은 삭제 불가)
@@ -25,7 +27,7 @@ stores 1 ── N forecasts N ── 1 menus     (FK, ON DELETE RESTRICT — 메
 model_versions 1 ── N forecasts          (FK, ON DELETE RESTRICT, model_versions 는 매장과 무관한 전역 테이블)
 
 order_drafts 1 ── N order_draft_items 1 ── N order_draft_item_logs
-order_drafts 1 ── 0..1 orders            (orders.draft_id, unique)
+order_drafts 1 ── N orders               (orders.draft_id — 승인 시 품목의 거래처별로 발주를 나눔, #65)
 orders 1 ── N order_items
 ```
 
@@ -77,20 +79,21 @@ orders 1 ── N order_items
 
 ## products — 품목
 
-| 컬럼            | 타입                | NULL | 기본값 | 설명                                                                                                                    |
-| --------------- | ------------------- | ---- | ------ | ----------------------------------------------------------------------------------------------------------------------- |
-| id              | integer             | N    |        | PK                                                                                                                      |
-| store_id        | integer             | N    |        | 매장. FK → `stores.id` **ON DELETE RESTRICT**                                                                           |
-| supplier_id     | integer             | Y    |        | 거래처 ⚠️ FK 없음                                                                                                       |
-| name            | varchar             | N    |        | 품목명 (index)                                                                                                          |
-| unit            | varchar(10) + CHECK | Y    |        | 기본 단위 `g` / `ml` / `ea`(개). 재고·레시피 수량 기준 (native_enum=False)                                              |
-| category        | varchar(20) + CHECK | Y    |        | `bean` 원두 / `dairy` 유제품 / `syrup` 시럽·소스 / `powder` 파우더 / `bakery` 베이커리 / `supply` 일회용품 / `etc` 기타 |
-| unit_price      | integer             | Y    |        | 단가 (원) — 묶음 1개 가격                                                                                               |
-| pack_size       | numeric(12,3)       | Y    |        | 묶음 1개에 든 기본 단위 수량 (예: 원두 1kg 봉지 → 1000)                                                                 |
-| safety_stock    | numeric(12,3)       | Y    | 0      | 안전재고                                                                                                                |
-| lead_time       | integer             | Y    | 1      | 리드타임 (발주 후 도착까지 일수)                                                                                        |
-| expiration_date | integer             | Y    |        | 유통기한 **일수** (날짜 아님)                                                                                           |
-| is_active       | boolean             | N    | true (DB) | false = 삭제된 품목 (논리 삭제, #41)                                                                                    |
+| 컬럼             | 타입                | NULL | 기본값    | 설명                                                                                                                    |
+| ---------------- | ------------------- | ---- | --------- | ----------------------------------------------------------------------------------------------------------------------- |
+| id               | integer             | N    |           | PK                                                                                                                      |
+| store_id         | integer             | N    |           | 매장. FK → `stores.id` **ON DELETE RESTRICT**                                                                           |
+| supplier_id      | integer             | Y    |           | 거래처. FK → `suppliers.id` **ON DELETE SET NULL** (#65, 거래처를 지우면 미지정)                                        |
+| name             | varchar             | N    |           | 품목명 (index)                                                                                                          |
+| unit             | varchar(10) + CHECK | Y    |           | 기본 단위 `g` / `ml` / `ea`(개). 재고·레시피 수량 기준 (native_enum=False)                                              |
+| category         | varchar(20) + CHECK | Y    |           | `bean` 원두 / `dairy` 유제품 / `syrup` 시럽·소스 / `powder` 파우더 / `bakery` 베이커리 / `supply` 일회용품 / `etc` 기타 |
+| unit_price       | integer             | Y    |           | 단가 (원) — 묶음 1개 가격                                                                                               |
+| pack_size        | numeric(12,3)       | Y    |           | 묶음 1개에 든 기본 단위 수량 (예: 원두 1kg 봉지 → 1000)                                                                 |
+| safety_stock     | numeric(12,3)       | Y    | 0         | 안전재고                                                                                                                |
+| lead_time        | integer             | Y    | 1         | 리드타임 (발주 후 도착까지 일수)                                                                                        |
+| order_cycle_days | smallint            | N    | 1 (DB)    | 발주주기 (일). 추천 수량 계산 기간 = `lead_time + order_cycle_days` (#65)                                               |
+| expiration_date  | integer             | Y    |           | 유통기한 **일수** (날짜 아님)                                                                                           |
+| is_active        | boolean             | N    | true (DB) | false = 삭제된 품목 (논리 삭제, #41)                                                                                    |
 
 - `DELETE /products/{id}`는 `is_active=false`로만 바꿈 → 재고·재고 이력·판매·발주 이력은 그대로 보존 (물리 삭제하면 FK 위반 500)
 - 삭제된 품목: 목록·재고 화면에서 숨김(`GET /products?include_inactive=true`면 포함), 상세·수정·삭제 404, 레시피에 추가 불가. 발주·판매 이력 조회에서는 그대로 보임
@@ -111,12 +114,12 @@ orders 1 ── N order_items
 
 ## menu_recipes — 메뉴 레시피
 
-| 컬럼       | 타입          | NULL | 기본값 | 설명                                                                                  |
-| ---------- | ------------- | ---- | ------ | ------------------------------------------------------------------------------------- |
-| id         | integer       | N    |        | PK                                                                                    |
-| menu_id    | integer       | N    |        | FK → `menus.id` **ON DELETE CASCADE**                                                 |
+| 컬럼       | 타입          | NULL | 기본값 | 설명                                                                                                   |
+| ---------- | ------------- | ---- | ------ | ------------------------------------------------------------------------------------------------------ |
+| id         | integer       | N    |        | PK                                                                                                     |
+| menu_id    | integer       | N    |        | FK → `menus.id` **ON DELETE CASCADE**                                                                  |
 | product_id | integer       | N    |        | FK → `products.id` **ON DELETE RESTRICT** (판매 중인 메뉴의 레시피에 쓰인 품목은 삭제 불가, API는 409) |
-| quantity   | numeric(12,3) | N    |        | 메뉴 1개당 사용량 (품목 단위 기준, 예: 원두 18 g)                                     |
+| quantity   | numeric(12,3) | N    |        | 메뉴 1개당 사용량 (품목 단위 기준, 예: 원두 18 g)                                                      |
 
 - unique `(menu_id, product_id)`
 
@@ -147,15 +150,15 @@ orders 1 ── N order_items
 
 ## sales — 판매
 
-| 컬럼       | 타입          | NULL | 기본값 | 설명                                    |
-| ---------- | ------------- | ---- | ------ | --------------------------------------- |
-| id         | integer       | N    |        | PK                                      |
-| store_id   | integer       | N    |        | FK → `stores.id` **ON DELETE RESTRICT** |
+| 컬럼       | 타입          | NULL | 기본값 | 설명                                                                        |
+| ---------- | ------------- | ---- | ------ | --------------------------------------------------------------------------- |
+| id         | integer       | N    |        | PK                                                                          |
+| store_id   | integer       | N    |        | FK → `stores.id` **ON DELETE RESTRICT**                                     |
 | menu_id    | integer       | Y    |        | FK → `menus.id` **ON DELETE RESTRICT** (index). #29 이후 업로드는 항상 채움 |
-| product_id | integer       | Y    |        | FK → `products.id`. 카페 전환 전 품목 기준 옛 데이터용 (새 업로드는 NULL) |
-| sale_date  | date          | N    |        | 판매 일자 (index)                       |
-| quantity   | numeric(12,3) | N    |        | 판매 수량 (잔 수)                       |
-| revenue    | integer       | N    |        | 매출액 (원)                             |
+| product_id | integer       | Y    |        | FK → `products.id`. 카페 전환 전 품목 기준 옛 데이터용 (새 업로드는 NULL)   |
+| sale_date  | date          | N    |        | 판매 일자 (index)                                                           |
+| quantity   | numeric(12,3) | N    |        | 판매 수량 (잔 수)                                                           |
+| revenue    | integer       | N    |        | 매출액 (원)                                                                 |
 
 `POST /sales/upload`(메뉴 판매 CSV: `판매일자,메뉴명,판매수량,판매금액`)로 들어옵니다.
 
@@ -165,16 +168,16 @@ orders 1 ── N order_items
 
 ## sales_uploads — 판매 CSV 업로드 이력
 
-| 컬럼        | 타입         | NULL | 기본값       | 설명                                                            |
-| ----------- | ------------ | ---- | ------------ | --------------------------------------------------------------- |
-| id          | integer      | N    |              | PK (index)                                                      |
-| store_id    | integer      | N    |              | FK → `stores.id` **ON DELETE RESTRICT** (index)                 |
-| file_name   | varchar(255) | N    |              | 올린 파일 이름 (경로 제거, 255자까지)                           |
+| 컬럼        | 타입         | NULL | 기본값       | 설명                                                                    |
+| ----------- | ------------ | ---- | ------------ | ----------------------------------------------------------------------- |
+| id          | integer      | N    |              | PK (index)                                                              |
+| store_id    | integer      | N    |              | FK → `stores.id` **ON DELETE RESTRICT** (index)                         |
+| file_name   | varchar(255) | N    |              | 올린 파일 이름 (경로 제거, 255자까지)                                   |
 | saved       | boolean      | N    |              | true = 판매 저장 + 재고 차감 완료 / false = 잘못된 줄이 있어 저장 안 함 |
-| total       | integer      | N    |              | 데이터 줄 수 (빈 줄 제외)                                       |
-| success     | integer      | N    |              | 저장된 줄 수                                                    |
-| failed      | integer      | N    |              | 잘못된 줄 수                                                    |
-| uploaded_at | timestamptz  | N    | `now()` (DB) | 업로드 시각                                                     |
+| total       | integer      | N    |              | 데이터 줄 수 (빈 줄 제외)                                               |
+| success     | integer      | N    |              | 저장된 줄 수                                                            |
+| failed      | integer      | N    |              | 잘못된 줄 수                                                            |
+| uploaded_at | timestamptz  | N    | `now()` (DB) | 업로드 시각                                                             |
 
 - `POST /sales/upload` 1번 = 1행. 저장하지 않은 업로드(`saved=false`)도 기록
 - 헤더가 틀리거나 재고 부족으로 400이 난 요청은 기록하지 않음
@@ -198,7 +201,19 @@ orders 1 ── N order_items
 | product_id         | integer       | N    |        | FK → `products.id`                                               |
 | suggested_quantity | numeric(12,3) | N    |        | AI 추천 수량                                                     |
 | adjusted_quantity  | numeric(12,3) | Y    |        | 사장님이 고친 수량 (안 고쳤으면 NULL)                            |
-| predict_reason     | varchar       | Y    |        | AI 예측 근거                                                     |
+| adjusted_base_quantity     | numeric(12,3) | Y    |        | 사장님이 고칠 때의 추천 수량. 재생성 때 새 추천과 다르면 수정값 초기화 (#78) |
+| previous_adjusted_quantity | numeric(12,3) | Y    |        | 재생성으로 초기화된 사장님 수정값 (화면 알림용, 다시 고치면 NULL) (#78)      |
+| forecast_qty       | numeric(12,3) | Y    |        | 계산 근거: 기간 내 예측 재료 수요 (#65)                          |
+| current_stock      | numeric(12,3) | Y    |        | 계산 근거: 초안 만들 때 현재 재고 (#65)                          |
+| incoming_qty       | numeric(12,3) | Y    |        | 계산 근거: 입고 예정 = ORDERED 발주 수량 합 (#65)                |
+| safety_stock       | numeric(12,3) | Y    |        | 계산 근거: 초안 만들 때 안전재고 (#65)                           |
+| explanation        | jsonb         | Y    |        | 예측 근거 (`predict_reason` 대체, #65). 아래 형식                |
+
+- `POST /order-drafts/generate`(#65)로 만들 때 채움. 더미 초안·#65 이전 초안은 근거 컬럼이 NULL
+- 추천 수량(`suggested_quantity`) = 묶음 단위로 올림(max(0, `forecast_qty` + `safety_stock` − `current_stock` − `incoming_qty`))
+- `explanation` 형식: `{"factors": [{"feature": "menu:아메리카노", "label": "아메리카노 예측 60개 (3일)", "effect": 1080}], "cold_start": false}`
+  - `effect`: 추천 수량에 준 영향 (+ 늘림 / − 줄임, 재료 단위). `cold_start`: 판매 이력이 부족해 대체 방식으로 예측한 메뉴가 섞였으면 true
+- 마이그레이션 때 기존 `predict_reason` 문자열은 `factors[0].label`로 옮김
 
 ## order_draft_item_logs — 초안 수량 수정 이력 (AI 피드백 학습용)
 
@@ -207,25 +222,33 @@ orders 1 ── N order_items
 | id                 | integer       | N    |              | PK                                                |
 | store_id           | integer       | N    |              | FK → `stores.id` **ON DELETE RESTRICT**           |
 | draft_id           | integer       | N    |              | FK → `order_drafts.id` **ON DELETE CASCADE**      |
-| item_id            | integer       | N    |              | FK → `order_draft_items.id` **ON DELETE CASCADE** |
+| item_id            | integer       | Y    |              | FK → `order_draft_items.id` **ON DELETE SET NULL** (재생성으로 품목이 지워져도 이력은 남음, PR #76) |
 | product_id         | integer       | N    |              | FK → `products.id`                                |
 | suggested_quantity | numeric(12,3) | N    |              | 수정 시점의 AI 추천 수량                          |
 | before_quantity    | numeric(12,3) | N    |              | 수정 전 수량 (첫 수정이면 = 추천 수량)            |
 | after_quantity     | numeric(12,3) | N    |              | 수정 후 수량                                      |
 | changed_by         | integer       | Y    |              | FK → `users.id` **ON DELETE SET NULL**            |
+| change_type        | varchar(20) + CHECK | N | `OWNER_EDIT` (DB) | `OWNER_EDIT` 사장님 수정 / `REGENERATE_RESET` 재생성 때 서버가 수정값 초기화 (changed_by NULL, 학습에서 제외) (#78) |
 | created_at         | timestamptz   | N    | `now()` (DB) |                                                   |
 
-`PATCH /order-drafts/{id}/items/{item_id}` 호출마다 1행 쌓입니다.
+`PATCH /order-drafts/{id}/items/{item_id}` 호출마다 1행(`OWNER_EDIT`), 재생성으로 수정값을 초기화할 때 1행(`REGENERATE_RESET`) 쌓입니다.
 
 ## orders — 발주
 
-| 컬럼       | 타입        | NULL | 기본값       | 설명                                                                               |
-| ---------- | ----------- | ---- | ------------ | ---------------------------------------------------------------------------------- |
-| id         | integer     | N    |              | PK                                                                                 |
-| store_id   | integer     | N    |              | FK → `stores.id` **ON DELETE RESTRICT**                                            |
-| draft_id   | integer     | Y    |              | FK → `order_drafts.id` **ON DELETE SET NULL**, **unique** (한 초안으로 발주 1번만) |
-| status     | varchar     | Y    | `ORDERED`    | `ORDERED`(발주완료) → `DELIVERED`(입고완료)                                        |
-| created_at | timestamptz | Y    | `now()` (앱) |                                                                                    |
+승인할 때 품목의 거래처별로 나눠 만든다 (#65). 발주할 품목 중 거래처가 없는 게 있으면 승인 400 (PR #76). 중복 승인은 초안 상태로 막고 409.
+발주의 거래처는 승인 시점 값을 `supplier_id`·`supplier_name`에 저장하고, 조회도 저장값을 쓴다 (#80). 품목의 거래처를 바꾸거나 거래처 이름을 바꿔도 과거 발주 표시는 그대로.
+
+| 컬럼       | 타입        | NULL | 기본값       | 설명                                                                                                          |
+| ---------- | ----------- | ---- | ------------ | ------------------------------------------------------------------------------------------------------------- |
+| id         | integer     | N    |              | PK                                                                                                            |
+| store_id   | integer     | N    |              | FK → `stores.id` **ON DELETE RESTRICT**                                                                       |
+| draft_id   | integer     | Y    |              | FK → `order_drafts.id` **ON DELETE SET NULL** (index). #65부터 unique 아님 — 초안 1개 → 거래처별 발주 여러 건 |
+| supplier_id   | integer     | Y    |              | FK → `suppliers.id` **ON DELETE SET NULL** (index). 발주 시점 거래처 (#80)                                    |
+| supplier_name | varchar     | Y    |              | 발주 시점 거래처명 스냅샷 (#80). 거래처를 삭제해도 남음                                                       |
+| status     | varchar     | Y    | `ORDERED`    | `ORDERED`(발주완료) → `DELIVERED`(입고완료)                                                                   |
+| created_at | timestamptz | Y    | `now()` (앱) |                                                                                                               |
+
+- 마이그레이션 때 기존 발주는 품목들의 거래처가 모두 같은 1곳일 때만 채움. 거래처가 섞여 있던 발주(#65 이전)는 둘 다 NULL → 응답에서 발주 거래처는 `null`, 품목 행은 품목의 현재 거래처
 
 ## order_items — 발주 품목
 
@@ -287,28 +310,31 @@ orders 1 ── N order_items
 
 ## 마이그레이션 이력
 
-| 순서 | revision       | 내용                                                                                                |
-| ---- | -------------- | --------------------------------------------------------------------------------------------------- |
-| 1    | `a5dcb97f04a5` | 초기 스키마 (전체 테이블 생성)                                                                      |
-| 2    | `df87efaf1c1c` | `suppliers.store_id` 추가 (FK → stores)                                                             |
-| 3    | `2ab0f0a8c57e` | `order_draft_item_logs` 테이블 추가                                                                 |
-| 4    | `0bc5cb6c37a0` | `orders.draft_id` 추가 (unique, FK → order_drafts)                                                  |
-| 5    | `5371f5788c17` | 수량 컬럼 12개 integer → `numeric(12,3)` (downgrade 시 소수점 반올림 손실)                          |
-| 6    | `d8b2bb64c1b7` | 매장 소유 테이블 8개 `store_id` FK 추가 (ON DELETE RESTRICT, 고아 행 있으면 실패)                   |
-| 7    | `369a2ff64e42` | `menus`, `menu_recipes` 추가 (#28)                                                                  |
-| 8    | `7de57870f855` | `model_versions`, `forecasts` 추가 (#36)                                                            |
-| 9    | `071d03741276` | `products`에 `unit` 제한(g/ml/ea), `category`, `unit_price`, `pack_size` 추가 (#30)                 |
-| 10   | `279cb109eafe` | `menus.category` 추가 (#57)                                                                         |
-| 11   | `b6e41d0c9a27` | `sales.menu_id` 추가 (FK → menus), `sales.product_id` NULL 허용 (#29)                                |
-| 12   | `c7a3e9f2b15d` | `sales_uploads` 테이블 추가 (판매 CSV 업로드 이력, FK → stores) (#54)                               |
-| 13   | `d2f8a6c4e913` | `products.is_active` 추가 (품목 논리 삭제, 기존 품목은 true) (#41) — **현재 head**                  |
+| 순서 | revision       | 내용                                                                                                                                                                          |
+| ---- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | `a5dcb97f04a5` | 초기 스키마 (전체 테이블 생성)                                                                                                                                                |
+| 2    | `df87efaf1c1c` | `suppliers.store_id` 추가 (FK → stores)                                                                                                                                       |
+| 3    | `2ab0f0a8c57e` | `order_draft_item_logs` 테이블 추가                                                                                                                                           |
+| 4    | `0bc5cb6c37a0` | `orders.draft_id` 추가 (unique, FK → order_drafts)                                                                                                                            |
+| 5    | `5371f5788c17` | 수량 컬럼 12개 integer → `numeric(12,3)` (downgrade 시 소수점 반올림 손실)                                                                                                    |
+| 6    | `d8b2bb64c1b7` | 매장 소유 테이블 8개 `store_id` FK 추가 (ON DELETE RESTRICT, 고아 행 있으면 실패)                                                                                             |
+| 7    | `369a2ff64e42` | `menus`, `menu_recipes` 추가 (#28)                                                                                                                                            |
+| 8    | `7de57870f855` | `model_versions`, `forecasts` 추가 (#36)                                                                                                                                      |
+| 9    | `071d03741276` | `products`에 `unit` 제한(g/ml/ea), `category`, `unit_price`, `pack_size` 추가 (#30)                                                                                           |
+| 10   | `279cb109eafe` | `menus.category` 추가 (#57)                                                                                                                                                   |
+| 11   | `b6e41d0c9a27` | `sales.menu_id` 추가 (FK → menus), `sales.product_id` NULL 허용 (#29)                                                                                                         |
+| 12   | `c7a3e9f2b15d` | `sales_uploads` 테이블 추가 (판매 CSV 업로드 이력, FK → stores) (#54)                                                                                                         |
+| 13   | `d2f8a6c4e913` | `products.is_active` 추가 (품목 논리 삭제, 기존 품목은 true) (#41)                                                                                                            |
+| 14   | `e5b9c1d7a204` | `products.order_cycle_days`·`supplier_id` FK, `order_draft_items` 근거 4개 + `explanation`(jsonb, `predict_reason` 대체), `orders.draft_id` unique 제거 (#65) |
+| 15   | `f3a8d2c6b571` | `order_draft_item_logs.item_id` NULL 허용 + FK ON DELETE SET NULL (초안 재생성 때 수정 이력 보존, PR #76)                                                     |
+| 16   | `a1c4e7b9d382` | `orders.supplier_id`(FK → suppliers, ON DELETE SET NULL)·`supplier_name` 추가, 기존 발주 채우기 (#80)                                                          |
+| 17   | `b7d2f4a9c613` | `order_draft_items.adjusted_base_quantity`·`previous_adjusted_quantity`, `order_draft_item_logs.change_type` 추가 (재생성 시 오래된 수정값 초기화) (#78) — **현재 head** |
 
 ## 규칙과 다른 점 (리팩터 예정)
 
-| 항목                 | 팀 규칙                        | 현재 코드                            | 대상                                                                              |
-| -------------------- | ------------------------------ | ------------------------------------ | --------------------------------------------------------------------------------- |
-| products.supplier_id | FK                             | FK 없음                              | products                                                                          |
-| 삭제 방식            | `is_active=false` (논리 삭제)  | 물리 삭제 (삭제 API 없음)            | stores (products는 #41에서 논리 삭제로 변경)                                      |
-| enum                 | `Enum(..., native_enum=False)` | native enum `userrole`               | users.role                                                                        |
-| 상태값               | —                              | enum 없이 `varchar`                  | order_drafts.status, orders.status, inventory_logs.change_type, alerts.alert_type |
-| 재고 중복 방지       | —                              | `(store_id, product_id)` unique 없음 | inventory                                                                         |
+| 항목           | 팀 규칙                        | 현재 코드                            | 대상                                                                              |
+| -------------- | ------------------------------ | ------------------------------------ | --------------------------------------------------------------------------------- |
+| 삭제 방식      | `is_active=false` (논리 삭제)  | 물리 삭제 (삭제 API 없음)            | stores (products는 #41에서 논리 삭제로 변경)                                      |
+| enum           | `Enum(..., native_enum=False)` | native enum `userrole`               | users.role                                                                        |
+| 상태값         | —                              | enum 없이 `varchar`                  | order_drafts.status, orders.status, inventory_logs.change_type, alerts.alert_type |
+| 재고 중복 방지 | —                              | `(store_id, product_id)` unique 없음 | inventory                                                                         |
