@@ -15,7 +15,11 @@
 
 초안
 - 매장·날짜별 1개. 오늘 만들어진 PENDING 초안이 있으면 새로 만들지 않고 갱신한다
-  (같은 품목은 사장님이 고친 수량을 유지하고 근거만 갱신, 필요 없어진 품목은 삭제)
+  (같은 품목은 추천값·근거를 갱신, 필요 없어진 품목은 삭제)
+- 사장님이 고친 수량 (#78, PM 결정 A안)
+  - 새 추천 수량이 고칠 때의 추천 수량(adjusted_base_quantity)과 같으면 수정값을 유지
+  - 다르면 수정값을 초기화해서 새 추천 수량으로 발주되게 한다
+    → previous_adjusted_quantity 에 초기화된 값을 남기고(화면 알림용), 이력에 REGENERATE_RESET 로 기록
 - 부족분이 0 인 품목은 넣지 않는다
 - 예측이 없는 메뉴는 건너뛰고 응답의 skipped_menus 로 알려 준다
 """
@@ -26,12 +30,13 @@ from decimal import ROUND_CEILING, Decimal
 from sqlalchemy import func
 from sqlalchemy.orm import Session, selectinload
 
-from app.models.enums import PRODUCT_UNIT_LABELS, ProductUnit
+from app.models.enums import PRODUCT_UNIT_LABELS, DraftItemLogChangeType, ProductUnit
 from app.models.forecast import Forecast, ModelVersion
 from app.models.inventory import Inventory
 from app.models.menu import Menu
 from app.models.order import Order, OrderItem
 from app.models.order_draft import OrderDraft, OrderDraftItem
+from app.models.order_draft_item_log import OrderDraftItemLog
 from app.models.product import Product
 from app.schemas.common import format_quantity
 from app.services.dashboard_service import kst_start_utc, today_kst
@@ -217,9 +222,11 @@ class DraftGenerationService:
                 "created": False,
                 "draft": None,
                 "skipped_menus": skipped_menus,
+                "reset_item_ids": [],
             }
 
         created = draft is None
+        reset_items: list[OrderDraftItem] = []
         try:
             if created:
                 draft = OrderDraft(store_id=store_id, status="PENDING")
@@ -233,8 +240,10 @@ class DraftGenerationService:
                 item = existing.get(data["product_id"])
                 if item is None:
                     draft.items.append(OrderDraftItem(**data))
-                else:  # 사장님이 고친 수량(adjusted_quantity)은 그대로 두고 추천값·근거만 갱신
-                    for key, value in data.items():
+                else:
+                    if DraftGenerationService._reset_stale_adjustment(db, store_id, draft, item, data["suggested_quantity"]):
+                        reset_items.append(item)
+                    for key, value in data.items():  # 추천값·근거 갱신
                         setattr(item, key, value)
 
             for product_id, item in existing.items():
@@ -253,9 +262,42 @@ class DraftGenerationService:
             message = f"오늘 대기 중인 초안을 갱신했습니다. (품목 {len(items)}개)"
         else:
             message = "부족한 재료가 없어 오늘 대기 중인 초안을 비웠습니다."
+        if reset_items:
+            message += f" 추천 수량이 바뀌어 수정한 수량을 초기화한 품목이 {len(reset_items)}개 있습니다."
         return {
             "message": message,
             "created": created,
             "draft": draft_views(db, store_id, [draft])[0],
             "skipped_menus": skipped_menus,
+            "reset_item_ids": sorted(item.id for item in reset_items),
         }
+
+    @staticmethod
+    def _reset_stale_adjustment(
+        db: Session, store_id: int, draft: OrderDraft, item: OrderDraftItem, new_suggested: Decimal
+    ) -> bool:
+        """사장님 수정값이 새 추천 수량 기준으로 오래됐으면 초기화하고 True (#78).
+
+        고칠 때의 추천 수량(adjusted_base_quantity)이 없는 예전 데이터는 지금 추천 수량을 기준으로 본다.
+        """
+        if item.adjusted_quantity is None:
+            return False
+        base = item.adjusted_base_quantity if item.adjusted_base_quantity is not None else item.suggested_quantity
+        if Decimal(base) == Decimal(new_suggested):
+            return False
+
+        db.add(OrderDraftItemLog(
+            store_id=store_id,
+            draft_id=draft.id,
+            item_id=item.id,
+            product_id=item.product_id,
+            suggested_quantity=new_suggested,
+            before_quantity=item.adjusted_quantity,
+            after_quantity=new_suggested,
+            changed_by=None,  # 서버가 바꿈
+            change_type=DraftItemLogChangeType.REGENERATE_RESET,
+        ))
+        item.previous_adjusted_quantity = item.adjusted_quantity
+        item.adjusted_quantity = None
+        item.adjusted_base_quantity = None
+        return True

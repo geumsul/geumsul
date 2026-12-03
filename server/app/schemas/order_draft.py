@@ -3,7 +3,7 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models.enums import ProductUnit
+from app.models.enums import DraftItemLogChangeType, ProductUnit
 from app.schemas.common import Quantity
 from app.schemas.order import OrderResponse
 
@@ -30,6 +30,11 @@ class OrderDraftItemResponse(BaseModel):
     product_id: int
     suggested_quantity: Quantity                    # 추천 수량
     adjusted_quantity: Optional[Quantity] = None    # 사장님 수정 수량 (수정 안 했으면 null)
+
+    # ---- 재생성 시 오래된 수정값 처리 (#78) ----
+    adjusted_base_quantity: Optional[Quantity] = None      # 사장님이 고칠 때의 추천 수량
+    previous_adjusted_quantity: Optional[Quantity] = None  # 재생성으로 초기화된 사장님 수정값 (다시 고치면 null)
+    suggestion_changed: bool = False                       # true = 추천이 바뀌어 수정값을 초기화함 → 화면에 알림
 
     # ---- 계산 근거 (#65) ----
     forecast_qty: Optional[Quantity] = None    # 기간 내 예측 재료 수요
@@ -77,6 +82,7 @@ class OrderDraftItemLogResponse(BaseModel):
     before_quantity: Quantity     # 수정 전
     after_quantity: Quantity      # 수정 후
     changed_by: Optional[int] = None
+    change_type: DraftItemLogChangeType = DraftItemLogChangeType.OWNER_EDIT  # OWNER_EDIT / REGENERATE_RESET (#78)
     created_at: Optional[datetime] = None
 
 
@@ -97,6 +103,7 @@ class DraftGenerateResult(BaseModel):
     created: bool                              # true = 새 초안 / false = 오늘 대기 중인 초안을 갱신했거나 만들 게 없음
     draft: Optional[OrderDraftResponse] = None  # 부족한 재료가 없고 오늘 초안도 없으면 null
     skipped_menus: List[SkippedMenu] = []       # 예측이 없어 계산에서 빠진 메뉴
+    reset_item_ids: List[int] = []              # 추천이 바뀌어 사장님 수정값을 초기화한 품목 id (#78)
 
 
 class DraftApproveResponse(OrderDraftResponse):

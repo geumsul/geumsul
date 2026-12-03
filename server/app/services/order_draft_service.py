@@ -1,6 +1,7 @@
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.models.enums import DraftItemLogChangeType
 from app.models.order import Order
 from app.models.order_draft import OrderDraft, OrderDraftItem
 from app.models.order_draft_item_log import OrderDraftItemLog
@@ -68,6 +69,9 @@ class OrderDraftService:
             return item
 
         item.adjusted_quantity = after
+        # 지금 추천 수량을 기준으로 기억해 두고, 재생성 때 추천이 바뀌면 이 수정값을 초기화한다 (#78)
+        item.adjusted_base_quantity = item.suggested_quantity
+        item.previous_adjusted_quantity = None  # 사장님이 다시 봤으니 "초기화됨" 표시는 지운다
 
         # 4. 수정 이력 저장 (피드백 학습용)
         db.add(OrderDraftItemLog(
@@ -79,6 +83,7 @@ class OrderDraftService:
             before_quantity=before,
             after_quantity=after,
             changed_by=user_id,
+            change_type=DraftItemLogChangeType.OWNER_EDIT,
         ))
         db.commit()
         db.refresh(item)
