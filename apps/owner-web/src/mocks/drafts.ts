@@ -1,4 +1,4 @@
-import type { DraftDetail, DraftFactor, DraftItem, DraftStatus, DraftSummary } from '../types';
+import type { DraftDetail, DraftFactor, DraftGenerateResult, DraftItem, DraftStatus, DraftSummary } from '../types';
 import { at, day, isTomorrowWeekend, isWarmSeason, tomorrowWeekday } from './time';
 import { itemsMock } from './items';
 
@@ -58,7 +58,39 @@ function findDraft(id: number) {
   return draft;
 }
 
+/** 지금 시각 (mock 생성 시각용) */
+const nowAt = () => { const now = new Date(); return at(0, now.getHours(), now.getMinutes()); };
+
+/** 예측이 없어 계산에서 빠진 메뉴 예시 (서버 skipped_menus 흉내) */
+const SKIPPED_MENUS = ['녹차라떼'];
+
 export const draftsMock = {
+  /**
+   * AI 초안 새로 만들기 (서버 POST /order-drafts/generate 흉내)
+   * 오늘 대기 초안이 있으면 갱신: 우유 추천이 1,000ml 늘어남 → 사장님이 고쳐둔 값이면 초기화 (#78)
+   */
+  generate: (empty: boolean): DraftGenerateResult => {
+    if (empty) return { message: '부족한 재료가 없어 새로 만들 초안이 없습니다.', created: false, draftId: null, skippedMenus: [], resetCount: 0 };
+    const today = drafts.find((draft) => draft.status === 'pending' && draft.createdAt.slice(0, 10) === day(0));
+    if (today) {
+      let resetCount = 0;
+      today.items = today.items.map((item) => {
+        if (item.productId !== 3) return item;
+        const recommended = item.recommended + 1000;
+        const edited = item.final !== item.recommended;
+        if (edited) resetCount += 1;
+        return { ...item, recommended, final: recommended, adjustmentReset: edited, previousAdjusted: edited ? item.final : null };
+      });
+      today.createdAt = nowAt();
+      return { message: '오늘 대기 중인 초안을 새 예측으로 갱신했습니다.', created: false, draftId: today.id, skippedMenus: SKIPPED_MENUS, resetCount };
+    }
+    const draft: DraftDetail = {
+      id: Math.max(0, ...drafts.map((entry) => entry.id)) + 1, targetDate: day(1), createdAt: nowAt(), status: 'pending',
+      items: todayItems.map((item) => ({ ...item, final: item.recommended, adjustmentReset: false, previousAdjusted: null })), itemCount: 0, amount: 0,
+    };
+    drafts.unshift(draft);
+    return { message: '새 발주 초안을 만들었습니다.', created: true, draftId: draft.id, skippedMenus: SKIPPED_MENUS, resetCount: 0 };
+  },
   list: () => drafts.map((draft) => toSummary(withTotals(draft))),
   get: (id: number) => withTotals(findDraft(id)),
   updateItem: (draftId: number, itemId: number, final: number) => {
