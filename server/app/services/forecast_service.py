@@ -149,6 +149,7 @@ class ForecastService:
         date_from: date | None = None,
         date_to: date | None = None,
         menu_id: int | None = None,
+        model_name: str | None = None,
     ) -> list[dict]:
         date_from = date_from or today_kst()
         date_to = date_to or date_from + timedelta(days=DEFAULT_RANGE_DAYS - 1)
@@ -173,6 +174,8 @@ class ForecastService:
         )
         if menu_id is not None:
             query = query.filter(Forecast.menu_id == menu_id)
+        if model_name:
+            query = query.filter(ModelVersion.name == model_name)
 
         rows = query.order_by(Forecast.target_date, Forecast.menu_id, Forecast.model_version_id).all()
         return [

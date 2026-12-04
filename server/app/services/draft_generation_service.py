@@ -9,6 +9,8 @@
 
 입력
 - forecasts: 활성 모델 버전(model_versions.is_active)의 결과만
+  - 설정 DRAFT_MODEL_NAME 모델의 예측이 이 매장·기간에 있으면 그 모델 예측만 쓴다 (#117)
+  - 없으면 활성 버전 전체에서 같은 메뉴·날짜는 모델 버전 id 가 큰 것을 쓴다
 - menus / menu_recipes: 판매 중인 메뉴, 삭제 안 된 품목만
 - inventory: 현재 재고
 - 입고 예정: ORDERED 발주의 order_items 수량 합 (부분 입고는 MVP 제외)
@@ -30,6 +32,7 @@ from decimal import ROUND_CEILING, Decimal
 from sqlalchemy import func
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.config import settings
 from app.models.enums import PRODUCT_UNIT_LABELS, DraftItemLogChangeType, ProductUnit
 from app.models.forecast import Forecast, ModelVersion
 from app.models.inventory import Inventory
@@ -69,11 +72,12 @@ class DraftGenerationService:
     def _load_forecasts(db: Session, store_id: int, menu_ids: list[int], start: date, end: date) -> dict:
         """{menu_id: {target_date: (predicted_qty, is_cold_start)}} — 활성 모델 버전만.
 
-        활성 버전이 여러 개(모델 종류별)라 같은 메뉴·날짜가 겹치면 모델 버전 id 가 큰 것을 쓴다.
+        DRAFT_MODEL_NAME 모델의 예측이 있으면 그것만 쓴다 (#117).
+        없으면 활성 버전 전체에서, 같은 메뉴·날짜가 겹치면 모델 버전 id 가 큰 것을 쓴다.
         """
         if not menu_ids:
             return {}
-        rows = (
+        query = (
             db.query(Forecast)
             .join(ModelVersion, Forecast.model_version_id == ModelVersion.id)
             .filter(
@@ -84,8 +88,8 @@ class DraftGenerationService:
                 ModelVersion.is_active.is_(True),
             )
             .order_by(Forecast.model_version_id)
-            .all()
         )
+        rows = query.filter(ModelVersion.name == settings.DRAFT_MODEL_NAME).all() or query.all()
         result: dict[int, dict[date, tuple[Decimal, bool]]] = defaultdict(dict)
         for row in rows:  # model_version_id 오름차순이라 뒤에 온 값이 덮어씀
             result[row.menu_id][row.target_date] = (Decimal(row.predicted_qty), bool(row.is_cold_start))
