@@ -482,3 +482,19 @@ button.unassigned-chip:hover, button.unassigned-chip.active { border-color: #e29
 .draft-generated-notice .skipped-menus { color: #a2600d; }
 .draft-generated-notice > button { margin-left: auto; color: #6f8f80; }
 .inventory-modal-actions button.generate-submit { color: white; border-color: #286fd2; background: #286fd2; }
+
+/* 발주 내역: 입고 예정일 + 지연 강조 (#95) */
+.expected-date { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.expected-date.late { color: #d4484d; font-weight: 700; }
+.late-badge, .today-badge { padding: 2px 7px; border-radius: 10px; font-size: 12px; font-style: normal; font-weight: 700; }
+.late-badge { color: #c43d3d; background: #ffe9ea; }
+.today-badge { color: #2563c2; background: #e6f0fe; }
+.order-history-table tr.late-row { background: #fffafa; }
+.order-history-table tr.late-row td:first-child { box-shadow: inset 3px 0 #e05459; }
+.order-history-summary > div { position: relative; }
+.late-count { position: absolute; right: 16px; padding: 4px 8px; border-radius: 11px; color: #c43d3d; background: #fff0f0; font-size: 12px; font-style: normal; font-weight: 700; }
+.order-info-strip .expected-basis { margin-top: 3px; color: #929ca9; font-size: 12px; }
+.order-late-notice { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 16px; padding: 13px 16px; border: 1px solid #f1c7c7; border-radius: 9px; color: #d4484d; background: #fff6f6; }
+.order-late-notice svg { flex: none; margin-top: 1px; }
+.order-late-notice strong { color: #a83237; font-size: 13px; }
+.order-late-notice p { margin-top: 3px; color: #9a6066; font-size: 12px; }

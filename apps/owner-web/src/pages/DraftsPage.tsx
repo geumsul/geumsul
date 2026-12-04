@@ -2,10 +2,11 @@ import { Fragment, useState } from 'react';
 import { draftsApi, suppliersApi } from '../api';
 import type { DraftDetail, DraftGenerateResult, DraftItem, DraftStatus, Supplier } from '../types';
 import { useAsync } from '../hooks/useAsync';
-import { formatDate, formatDayOfMonth, formatRelative, formatWeekday, formatWon } from '../utils/format';
+import { formatDate, formatDayOfMonth, formatRelative, formatWeekday, formatWon, localDateString } from '../utils/format';
 
 /** 입고 예정일. 서버에 아직 없으면 생성일로 보여줌 */
-const dateOf = (draft: { targetDate: string | null; createdAt: string }) => draft.targetDate ?? draft.createdAt.slice(0, 10);
+// created_at 은 UTC라 한국 날짜로 바꿈 (앞 10글자만 자르면 오전 9시 전 초안이 전날로 보임)
+const dateOf = (draft: { targetDate: string | null; createdAt: string }) => draft.targetDate ?? localDateString(draft.createdAt);
 /** 수량 표시. 서버에 없는 값은 "-" */
 const qty = (value: number | null, unit: string) => (value === null ? '-' : `${value.toLocaleString()} ${unit}`);
 import { Icon } from '../components/Icon';

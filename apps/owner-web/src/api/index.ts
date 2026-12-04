@@ -529,8 +529,15 @@ export const draftsApi = {
 
 /* ---------- 발주 · 입고 ---------- */
 
-type OrderItemResponse = { id: number; productId: number; quantity: number; productName?: string | null; unit?: string | null; supplierName?: string | null; unitPrice?: number | null };
-type OrderResponse = { id: number; status: string; createdAt: string; itemCount?: number; totalAmount?: number | null; items?: OrderItemResponse[] };
+type OrderItemResponse = {
+  id: number; productId: number; quantity: number; productName?: string | null; unit?: string | null; supplierName?: string | null; unitPrice?: number | null;
+  expectedArrivalDate?: string | null; // 품목별 입고 예정일 (#95)
+};
+type OrderResponse = {
+  id: number; status: string; createdAt: string; itemCount?: number; totalAmount?: number | null; items?: OrderItemResponse[];
+  // 입고 예정일 (#95): 서버가 발주일 + 리드타임으로 계산, 품목이 여러 개면 가장 늦은 품목 기준. null이면 "-"
+  expectedArrivalDate?: string | null;
+};
 
 /** 서버 DELIVERED → 입고 완료, 나머지(ORDERED 등)는 발주됨 */
 const toOrderStatus = (status: string): OrderStatus => (status.toUpperCase() === 'DELIVERED' ? 'received' : 'ordered');
@@ -548,7 +555,7 @@ const toOrderSummary = (order: OrderResponse): OrderSummary => ({
   itemCount: order.itemCount ?? order.items?.length ?? null,
   amount: order.totalAmount ?? null,
   status: toOrderStatus(order.status),
-  expectedDate: null, // 서버에 입고 예정일 없음
+  expectedDate: order.expectedArrivalDate ? order.expectedArrivalDate.slice(0, 10) : null,
 });
 
 async function fetchOrder(id: number): Promise<OrderDetail> {
@@ -564,6 +571,7 @@ async function fetchOrder(id: number): Promise<OrderDetail> {
       received: summary.status === 'received' ? ordered : 0,
       unit: labels.unitLabel(line.unit),
       price: line.unitPrice ?? null,
+      expectedDate: line.expectedArrivalDate ? line.expectedArrivalDate.slice(0, 10) : null,
     };
   });
   return { ...summary, itemCount: items.length, items };
