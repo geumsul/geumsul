@@ -29,13 +29,13 @@ import pandas as pd
 
 from src.models.evaluation import backtest_cutoffs, score
 from src.models.global_lgbm import CATEGORICAL, FEATURE_SETS, LGBM_PARAMS, fit_predict, make_features
+from src.models.prophet_predictor import make_model_version, to_bulk_payloads  # #72 적재 바디 변환 함수 재사용
 
 KST = timezone(timedelta(hours=9))
 FEATURE_SET = "calendar"  # 비교 실험에서 가장 좋았던 세트
 DEMO_STORE_ID = 1         # 가상 데이터에서 데모 매장과 같은 규모인 매장
 QUANTILES = {"lower_qty": 0.1, "upper_qty": 0.9}
-MODEL_NAME = "menu_demand"
-
+MODEL_NAME = "menu_demand_lgbm_global"  # Prophet(menu_demand, #72)과 구분되는 모델 이름
 
 def to_qty(val: float) -> str:
     # 서버 규칙: 수량은 소수 3자리, 음수 금지
@@ -120,29 +120,18 @@ def evaluate(daily: pd.DataFrame, n_folds: int = 4, horizon: int = 7) -> dict:
 
 
 def to_payload(rows: pd.DataFrame, metrics: dict) -> dict:
-    """서버 적재 바디 (POST /api/v1/forecasts/bulk). store_id 는 파이프라인 스크립트가 로그인한 매장으로 채운다."""
-    now = datetime.now(timezone.utc)
-    return {
-        "model_version": {
-            "name": MODEL_NAME,
-            "version": now.astimezone(KST).strftime("%Y.%m.%d"),
-            "algorithm": "lightgbm",
-            "metrics": metrics,
-            "trained_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "activate": True,
-        },
-        "items": [
-            {
-                "menu_id": int(row.menu_id),
-                "ds": row.ds,
-                "predicted_qty": float(row.predicted_qty),
-                "lower_qty": float(row.lower_qty),
-                "upper_qty": float(row.upper_qty),
-                "is_cold_start": False,
-            }
-            for row in rows.itertuples(index=False)
-        ],
-    }
+    """서버 적재 바디 (POST /api/v1/forecasts/bulk). #72 의 make_model_version / to_bulk_payloads 를 그대로 쓴다.
+
+    store_id 는 빼고 보낸다 → 파이프라인 스크립트가 로그인한 사장님 매장으로 채운다.
+    (학습용 가상 매장 번호와 서버 데모 매장 번호가 달라서, 넣으면 스크립트가 적재를 멈춘다)
+    """
+    version = datetime.now(KST).strftime("%Y.%m.%d")
+    model_version = make_model_version(version=version, metrics=metrics)
+    model_version.update(name=MODEL_NAME, algorithm="lightgbm")
+    forecast_df = rows.assign(store_id=DEMO_STORE_ID, is_cold_start=False)
+    payload = to_bulk_payloads(forecast_df, model_version)[0]
+    payload.pop("store_id")
+    return payload
 
 
 def main() -> None:
