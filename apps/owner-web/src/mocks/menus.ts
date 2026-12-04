@@ -11,19 +11,19 @@ const ICE_CUP = 10, HOT_CUP = 11, LID = 12, STRAW = 13, CROISSANT = 14, CHEESECA
 const ice = [{ itemId: ICE_CUP, quantity: 1 }, { itemId: LID, quantity: 1 }, { itemId: STRAW, quantity: 1 }];
 const hot = [{ itemId: HOT_CUP, quantity: 1 }, { itemId: LID, quantity: 1 }];
 
-/** 카페 메뉴 + 한 잔당 재료 사용량 */
+/** 카페 메뉴 + 한 잔당 재료 사용량. 분류는 데모 시드(아티제 소분류)처럼 음료 · 베이커리 · 디저트 (#102) */
 const menus: StoredMenu[] = [
-  { id: 1, name: '아메리카노', category: '커피', price: 4000, recipe: [{ itemId: BEAN, quantity: 18 }, ...hot] },
-  { id: 2, name: '아이스 아메리카노', category: '커피', price: 4500, recipe: [{ itemId: BEAN, quantity: 18 }, ...ice] },
-  { id: 3, name: '카페라떼', category: '커피', price: 5000, recipe: [{ itemId: BEAN, quantity: 18 }, { itemId: MILK, quantity: 200 }, ...hot] },
-  { id: 4, name: '바닐라라떼', category: '커피', price: 5500, recipe: [{ itemId: BEAN, quantity: 18 }, { itemId: MILK, quantity: 200 }, { itemId: VANILLA, quantity: 20 }, ...hot] },
-  { id: 5, name: '연유라떼', category: '커피', price: 5800, recipe: [{ itemId: BEAN, quantity: 18 }, { itemId: MILK, quantity: 180 }, { itemId: CONDENSED, quantity: 25 }, ...ice] },
-  { id: 6, name: '오트라떼', category: '커피', price: 5800, recipe: [{ itemId: BEAN, quantity: 18 }, { itemId: OAT, quantity: 200 }, ...hot] },
-  { id: 7, name: '디카페인 아메리카노', category: '커피', price: 4500, recipe: [{ itemId: DECAF, quantity: 18 }, ...hot] },
-  { id: 8, name: '카페모카', category: '커피', price: 5800, recipe: [{ itemId: BEAN, quantity: 18 }, { itemId: MILK, quantity: 180 }, { itemId: CHOCO, quantity: 30 }, { itemId: WHIP, quantity: 20 }, ...hot] },
-  { id: 9, name: '녹차라떼', category: '논커피', price: 5500, recipe: [{ itemId: MATCHA, quantity: 15 }, { itemId: MILK, quantity: 220 }, ...hot] },
-  { id: 10, name: '초코라떼', category: '논커피', price: 5500, recipe: [{ itemId: CHOCO, quantity: 35 }, { itemId: MILK, quantity: 220 }, { itemId: WHIP, quantity: 20 }, ...hot] },
-  { id: 11, name: '크루아상', category: '디저트', price: 3800, recipe: [{ itemId: CROISSANT, quantity: 1 }] },
+  { id: 1, name: '아메리카노', category: '음료', price: 4000, recipe: [{ itemId: BEAN, quantity: 18 }, ...hot] },
+  { id: 2, name: '아이스 아메리카노', category: '음료', price: 4500, recipe: [{ itemId: BEAN, quantity: 18 }, ...ice] },
+  { id: 3, name: '카페라떼', category: '음료', price: 5000, recipe: [{ itemId: BEAN, quantity: 18 }, { itemId: MILK, quantity: 200 }, ...hot] },
+  { id: 4, name: '바닐라라떼', category: '음료', price: 5500, recipe: [{ itemId: BEAN, quantity: 18 }, { itemId: MILK, quantity: 200 }, { itemId: VANILLA, quantity: 20 }, ...hot] },
+  { id: 5, name: '연유라떼', category: '음료', price: 5800, recipe: [{ itemId: BEAN, quantity: 18 }, { itemId: MILK, quantity: 180 }, { itemId: CONDENSED, quantity: 25 }, ...ice] },
+  { id: 6, name: '오트라떼', category: '음료', price: 5800, recipe: [{ itemId: BEAN, quantity: 18 }, { itemId: OAT, quantity: 200 }, ...hot] },
+  { id: 7, name: '디카페인 아메리카노', category: '음료', price: 4500, recipe: [{ itemId: DECAF, quantity: 18 }, ...hot] },
+  { id: 8, name: '카페모카', category: '음료', price: 5800, recipe: [{ itemId: BEAN, quantity: 18 }, { itemId: MILK, quantity: 180 }, { itemId: CHOCO, quantity: 30 }, { itemId: WHIP, quantity: 20 }, ...hot] },
+  { id: 9, name: '녹차라떼', category: '음료', price: 5500, recipe: [{ itemId: MATCHA, quantity: 15 }, { itemId: MILK, quantity: 220 }, ...hot] },
+  { id: 10, name: '초코라떼', category: '음료', price: 5500, recipe: [{ itemId: CHOCO, quantity: 35 }, { itemId: MILK, quantity: 220 }, { itemId: WHIP, quantity: 20 }, ...hot] },
+  { id: 11, name: '크루아상', category: '베이커리', price: 3800, recipe: [{ itemId: CROISSANT, quantity: 1 }] },
   { id: 12, name: '치즈케이크', category: '디저트', price: 6500, recipe: [{ itemId: CHEESECAKE, quantity: 1 }] },
 ];
 
