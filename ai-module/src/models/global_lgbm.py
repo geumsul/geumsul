@@ -63,11 +63,19 @@ def make_features(daily: pd.DataFrame, level: str) -> pd.DataFrame:
     return df
 
 
-def fit_predict(features: pd.DataFrame, train_mask, test_mask, feature_set: str = "calendar+lag") -> np.ndarray:
-    """train_mask 행으로 학습해서 test_mask 행을 예측. 예측값은 0 이상."""
+def fit_predict(
+    features: pd.DataFrame, train_mask, test_mask, feature_set: str = "calendar+lag", return_train: bool = False
+):
+    """train_mask 행으로 학습해서 test_mask 행을 예측. 예측값은 0 이상.
+
+    return_train=True 면 (검증 예측, 학습 실제값, 학습 예측) 을 돌려준다 → fold 별 학습 오차(과적합 확인)용.
+    """
     cols = FEATURE_SETS[feature_set]
     train = features[train_mask].dropna(subset=[c for c in cols if c in LAG_FEATURES])
     model = lgb.LGBMRegressor(**LGBM_PARAMS)
     model.fit(train[cols], train["quantity"], categorical_feature=[c for c in CATEGORICAL if c in cols])
-    pred = model.predict(features.loc[test_mask, cols])
-    return np.clip(pred, 0, None)
+    pred = np.clip(model.predict(features.loc[test_mask, cols]), 0, None)
+    if not return_train:
+        return pred
+    train_pred = np.clip(model.predict(train[cols]), 0, None)
+    return pred, train["quantity"].to_numpy(), train_pred

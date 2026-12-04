@@ -1,21 +1,27 @@
-"""데모 매장 7일 예측 → 서버 적재 바디(JSON) (#89, #91 연결).
+"""데모 매장 7일 예측 → 서버 적재 바디(JSON) (#89, #107 두 모델 적재).
+
+두 모델을 같은 데모 매장에 대해 예측해서 각각 적재한다 → 예측 성능 화면(#108)에서 비교.
+    --model lgbm    : 글로벌 LightGBM, 서버 이름 menu_demand_lgbm_global (서비스 모델)
+    --model prophet : 소분류마다 Prophet, 서버 이름 menu_demand (기준선, #72)
 
 흐름
-1. 아티제 소분류 형식 가상 매장 판매 데이터(src/simulation/artisee_like_sales.py)로 글로벌 LightGBM 학습
-   - 피처: 비교 실험(#89)에서 가장 좋았던 "calendar" 세트 (최근 판매량 없이 달력·매장·분류)
-   - 예측 구간: 같은 피처로 분위수(10%, 90%) 모델을 따로 학습해 lower_qty / upper_qty
-2. 데모 매장(store_id=1)의 내일부터 days 일 예측
-3. 소분류 이름 → 서버 menu_id (config/demo_menu_ids.csv, 서버 GET /api/v1/menus 기준)
-4. 같은 모델을 롤링 백테스트(7일 x 4번, #89 와 같은 방식)로 평가해 WAPE·MAE 를 model_version.metrics 에 넣음
-5. 승범님 스크립트(server/scripts/run_forecast_pipeline.py)가 읽는 파일로 저장
-   - JSON (기본): 적재 바디 {"model_version": {...metrics}, "items": [...]}. store_id 는 스크립트가 로그인한 매장으로 채움
-   - CSV (확인용): menu_id, ds, predicted_qty, lower_qty, upper_qty, is_cold_start
+1. 아티제 소분류 형식 가상 매장 판매 데이터(src/simulation/artisee_like_sales.py)로 학습
+   - LightGBM: 모든 가상 매장 x 소분류를 하나로 학습, "calendar" 피처, 예측 구간은 분위수(10%, 90%) 모델
+   - Prophet : 데모 매장 소분류마다 따로 학습, 예측 구간은 Prophet 의 yhat_lower / yhat_upper
+2. 데모 매장(store_id=1)의 오늘부터 days 일 예측 → 소분류 이름을 서버 menu_id 로 (config/demo_menu_ids.csv)
+3. metrics 는 Maven 비교 실험 결과(#107 형식)를 붙인다
+   - reports/model_comparison/maven/model_metrics.json (python -m src.models.compare_models 가 만듦)
+   - 가상 데이터 점수가 아니라 실제 비교 실험 점수를 보여주기 위해서
+4. 승범님 스크립트(server/scripts/run_forecast_pipeline.py)가 읽는 JSON 으로 저장 (store_id 는 스크립트가 채움)
 
 실행 (ai-module 폴더에서):
-    python src/simulation/artisee_like_sales.py
-    python -m src.models.predict_demo --menu-ids config/demo_menu_ids.csv
+    python -m src.models.compare_models                 # model_metrics.json 만들기 (한 번)
+    python src/simulation/artisee_like_sales.py         # 적재하는 날마다 (어제까지 데이터)
+    python -m src.models.predict_demo --model lgbm
+    python -m src.models.predict_demo --model prophet
 그다음 server/ 폴더에서:
-    python -m scripts.run_forecast_pipeline --file ../ai-module/data/simulated/demo_forecast.json
+    python -m scripts.run_forecast_pipeline --file ../ai-module/data/simulated/demo_forecast_lgbm.json
+    python -m scripts.run_forecast_pipeline --file ../ai-module/data/simulated/demo_forecast_prophet.json
 """
 import argparse
 import json
@@ -27,15 +33,19 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
-from src.models.evaluation import backtest_cutoffs, score
-from src.models.global_lgbm import CATEGORICAL, FEATURE_SETS, LGBM_PARAMS, fit_predict, make_features
+from src.models.global_lgbm import CATEGORICAL, FEATURE_SETS, LGBM_PARAMS, make_features
 from src.models.prophet_predictor import make_model_version, to_bulk_payloads  # #72 적재 바디 변환 함수 재사용
 
 KST = timezone(timedelta(hours=9))
 FEATURE_SET = "calendar"  # 비교 실험에서 가장 좋았던 세트
 DEMO_STORE_ID = 1         # 가상 데이터에서 데모 매장과 같은 규모인 매장
 QUANTILES = {"lower_qty": 0.1, "upper_qty": 0.9}
-MODEL_NAME = "menu_demand_lgbm_global"  # Prophet(menu_demand, #72)과 구분되는 모델 이름
+# --model → (서버 model_versions.name, algorithm). Prophet 은 #72 와 같은 이름 그대로
+MODELS = {
+    "lgbm": ("menu_demand_lgbm_global", "lightgbm"),
+    "prophet": ("menu_demand", "prophet"),
+}
+
 
 def to_qty(val: float) -> str:
     # 서버 규칙: 수량은 소수 3자리, 음수 금지
@@ -56,7 +66,8 @@ def build_future(daily: pd.DataFrame, store_id: int, start, days: int) -> pd.Dat
     return grid.to_frame(index=False).assign(quantity=np.nan)
 
 
-def predict(daily: pd.DataFrame, store_id: int, days: int) -> pd.DataFrame:
+def predict_lgbm(daily: pd.DataFrame, store_id: int, days: int) -> pd.DataFrame:
+    """글로벌 LightGBM: 모든 가상 매장 x 소분류를 한 모델로 학습해서 데모 매장 예측."""
     daily = daily.copy()
     daily["sale_date"] = pd.to_datetime(daily["sale_date"])
     start = daily["sale_date"].max() + pd.Timedelta(days=1)
@@ -86,6 +97,38 @@ def predict(daily: pd.DataFrame, store_id: int, days: int) -> pd.DataFrame:
     return result.rename(columns={"item": "category"})
 
 
+def predict_prophet(daily: pd.DataFrame, store_id: int, days: int) -> pd.DataFrame:
+    """Prophet 기준선: 데모 매장 소분류마다 따로 학습해서 예측 (#89 비교 실험의 prophet_per_series 와 같은 설정)."""
+    import logging
+
+    from prophet import Prophet
+
+    logging.getLogger("cmdstanpy").disabled = True
+    daily = daily.copy()
+    daily["sale_date"] = pd.to_datetime(daily["sale_date"])
+    store = daily[daily["store_id"] == store_id]
+
+    results = []
+    for category, series in store.groupby("category"):
+        model = Prophet(weekly_seasonality=True, daily_seasonality=False, yearly_seasonality=False)
+        model.fit(series.rename(columns={"sale_date": "ds", "quantity": "y"})[["ds", "y"]])
+        future = model.make_future_dataframe(periods=days).tail(days)
+        forecast = model.predict(future)
+        results.append(pd.DataFrame({
+            "category": category,
+            "sale_date": forecast["ds"].to_numpy(),
+            "predicted": np.clip(forecast["yhat"].to_numpy(), 0, None),
+            "lower_qty": np.clip(forecast["yhat_lower"].to_numpy(), 0, None),
+            "upper_qty": np.clip(forecast["yhat_upper"].to_numpy(), 0, None),
+        }))
+    result = pd.concat(results, ignore_index=True)
+    result["sale_date"] = pd.to_datetime(result["sale_date"])
+    # 서버 검증: lower_qty <= predicted_qty <= upper_qty
+    result["lower_qty"] = np.minimum(result["lower_qty"], result["predicted"])
+    result["upper_qty"] = np.maximum(result["upper_qty"], result["predicted"])
+    return result
+
+
 def to_server_csv(result: pd.DataFrame, menu_ids: dict[str, int], out_path: Path) -> pd.DataFrame:
     """소분류 → 서버 menu_id. 매핑에 없는 소분류가 있으면 에러 (서버 400 전에 막음)."""
     names = result["category"].astype(str)
@@ -105,29 +148,27 @@ def to_server_csv(result: pd.DataFrame, menu_ids: dict[str, int], out_path: Path
     return rows
 
 
-def evaluate(daily: pd.DataFrame, n_folds: int = 4, horizon: int = 7) -> dict:
-    """데모와 같은 모델·피처를 롤링 백테스트로 평가 → {"wape", "mae", "rmse"} (모든 가상 매장 기준)."""
-    features = make_features(daily.assign(sale_date=pd.to_datetime(daily["sale_date"])), "category")
-    dates = features["sale_date"]
-    actual, pred = [], []
-    for cutoff in backtest_cutoffs(dates, n_folds, horizon):
-        train_mask = dates <= cutoff
-        test_mask = (dates > cutoff) & (dates <= cutoff + pd.Timedelta(days=horizon))
-        pred.append(fit_predict(features, train_mask, test_mask, FEATURE_SET))
-        actual.append(features.loc[test_mask, "quantity"].to_numpy())
-    metrics = score(np.concatenate(actual), np.concatenate(pred))
-    return {k: round(v, 4) for k, v in metrics.items()}
+def load_metrics(path: str, server_name: str) -> dict:
+    """Maven 비교 실험 결과(#107 형식) 중 이 모델의 metrics."""
+    file = Path(path)
+    if not file.exists():
+        raise FileNotFoundError(f"{path} 가 없습니다. 먼저 python -m src.models.compare_models 를 실행하세요.")
+    metrics = json.loads(file.read_text(encoding="utf-8"))
+    if server_name not in metrics:
+        raise ValueError(f"{path} 에 {server_name} metrics 가 없습니다. (--skip-prophet 없이 다시 실행하세요)")
+    return metrics[server_name]
 
 
-def to_payload(rows: pd.DataFrame, metrics: dict) -> dict:
-    """서버 적재 바디 (POST /api/v1/forecasts/bulk). #72 의 make_model_version / to_bulk_payloads 를 그대로 쓴다.
+def to_payload(rows: pd.DataFrame, metrics: dict, server_name: str, algorithm: str) -> dict:
+    """서버 적재 바디 (POST /api/v1/forecasts/bulk). #72 의 make_model_version / to_bulk_payloads 를 그대로 쓰고,
+    모델 이름·알고리즘만 바꾼다 (#72 코드는 수정하지 않음).
 
     store_id 는 빼고 보낸다 → 파이프라인 스크립트가 로그인한 사장님 매장으로 채운다.
     (학습용 가상 매장 번호와 서버 데모 매장 번호가 달라서, 넣으면 스크립트가 적재를 멈춘다)
     """
     version = datetime.now(KST).strftime("%Y.%m.%d")
     model_version = make_model_version(version=version, metrics=metrics)
-    model_version.update(name=MODEL_NAME, algorithm="lightgbm")
+    model_version.update(name=server_name, algorithm=algorithm)
     forecast_df = rows.assign(store_id=DEMO_STORE_ID, is_cold_start=False)
     payload = to_bulk_payloads(forecast_df, model_version)[0]
     payload.pop("store_id")
@@ -136,26 +177,31 @@ def to_payload(rows: pd.DataFrame, metrics: dict) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="데모 매장 7일 예측 → 서버 적재 바디(JSON)")
+    parser.add_argument("--model", choices=list(MODELS), default="lgbm", help="lgbm (서비스 모델) / prophet (기준선)")
     parser.add_argument("--data", type=str, default="data/simulated/artisee_like_daily.csv", help="학습 데이터 (일별)")
     parser.add_argument("--menu-ids", type=str, default="config/demo_menu_ids.csv", help="소분류 → 서버 menu_id")
+    parser.add_argument("--metrics", type=str, default="reports/model_comparison/maven/model_metrics.json",
+                        help="Maven 비교 실험 metrics (#107 형식)")
     parser.add_argument("--days", type=int, default=7, help="예측 일수")
-    parser.add_argument("--out", type=str, default="data/simulated/demo_forecast.json", help="적재 바디 JSON")
-    parser.add_argument("--out-csv", type=str, default="data/simulated/demo_forecast.csv", help="확인용 CSV")
     args = parser.parse_args()
 
-    daily = pd.read_csv(args.data, encoding="utf-8-sig")
-    result = predict(daily, DEMO_STORE_ID, args.days)
-    rows = to_server_csv(result, load_menu_ids(args.menu_ids), Path(args.out_csv))
+    server_name, algorithm = MODELS[args.model]
+    metrics = load_metrics(args.metrics, server_name)
 
-    metrics = evaluate(daily)
-    payload = to_payload(rows, metrics)
-    out = Path(args.out)
+    daily = pd.read_csv(args.data, encoding="utf-8-sig")
+    predict = predict_lgbm if args.model == "lgbm" else predict_prophet
+    result = predict(daily, DEMO_STORE_ID, args.days)
+    rows = to_server_csv(result, load_menu_ids(args.menu_ids), Path(f"data/simulated/demo_forecast_{args.model}.csv"))
+
+    payload = to_payload(rows, metrics, server_name, algorithm)
+    out = Path(f"data/simulated/demo_forecast_{args.model}.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    print(f"=== [OrderFit AI] 데모 매장 {args.days}일 예측 (글로벌 LightGBM, {FEATURE_SET}) ===")
+    print(f"=== [OrderFit AI] 데모 매장 {args.days}일 예측 ({server_name}, {algorithm}) ===")
     print(rows.to_string(index=False))
-    print(f"\n백테스트 (7일 x 4번): WAPE {metrics['wape']}, MAE {metrics['mae']}, RMSE {metrics['rmse']}")
+    print(f"\nmetrics ({metrics['dataset']} 비교 실험): WAPE {metrics['wape']}, MAE {metrics['mae']}, fold {len(metrics['folds'])}개, "
+          f"backtest_sample {len(metrics['backtest_sample'])}개")
     print(f"적재 바디 저장: {out.resolve()} ({len(rows)}건, model_version {payload['model_version']['version']})")
 
 

@@ -6,7 +6,8 @@
     lgbm_calendar       : 글로벌 LightGBM, 달력 피처만
     lgbm_calendar+lag   : 글로벌 LightGBM, 달력 + 최근 판매량 피처
 
-결과: reports/model_comparison/<dataset>/ 에 summary.md, metrics.csv, predictions.csv, wape_by_model.png
+결과: reports/model_comparison/<dataset>/ 에 summary.md, metrics.csv, predictions.csv, wape_by_model.png,
+      model_metrics.json (#107 형식, 서버 model_versions.metrics 에 그대로 넣는 값)
 
 실행 (ai-module 폴더에서):
     python -m src.models.compare_models                      # Maven (매장 3곳), 분류 단위
@@ -14,6 +15,7 @@
     python -m src.models.compare_models --skip-prophet       # LightGBM 만 빠르게 확인
 """
 import argparse
+import json
 import logging
 from pathlib import Path
 
@@ -36,6 +38,13 @@ DATASETS = {
 }
 MIN_HISTORY_DAYS = 90  # 이보다 짧은 매장은 제외 (예: 자판기 index_2 는 41일)
 
+# 비교 실험 모델 → 서버 model_versions.name (#104, #107)
+SERVER_MODEL_NAMES = {
+    "prophet_per_series": "menu_demand",               # Prophet 기준선 (#72)
+    "lgbm_calendar": "menu_demand_lgbm_global",        # 글로벌 LightGBM (서비스 모델)
+}
+BACKTEST_SAMPLE_MAX = 60  # #107: backtest_sample 최대 60개
+
 
 def to_md(df: pd.DataFrame) -> str:
     """DataFrame → 마크다운 표 (추가 패키지 없이)."""
@@ -52,23 +61,35 @@ def predict_naive(daily: pd.DataFrame, test: pd.DataFrame, level: str) -> np.nda
     return np.array([lookup.get(k, 0) for k in keys], dtype=float)
 
 
-def predict_prophet(train: pd.DataFrame, test: pd.DataFrame, level: str) -> np.ndarray:
-    """매장 x 분류마다 Prophet 을 따로 학습해서 예측 (매장별 모델 = 기준선)."""
+def predict_prophet(train: pd.DataFrame, test: pd.DataFrame, level: str, return_train: bool = False):
+    """매장 x 분류마다 Prophet 을 따로 학습해서 예측 (매장별 모델 = 기준선).
+
+    return_train=True 면 (검증 예측, 학습 실제값, 학습 예측) 을 돌려준다 → fold 별 학습 오차용.
+    """
     from prophet import Prophet
 
     preds = pd.Series(0.0, index=test.index)
+    train_actual, train_pred = [], []
     for (store_id, item), series in train.groupby(["store_id", level]):
         target = test[(test["store_id"] == store_id) & (test[level] == item)]
         if target.empty:
             continue
         model = Prophet(weekly_seasonality=True, daily_seasonality=False, yearly_seasonality=False)
-        model.fit(series.rename(columns={"sale_date": "ds", "quantity": "y"})[["ds", "y"]])
+        history = series.rename(columns={"sale_date": "ds", "quantity": "y"})[["ds", "y"]]
+        model.fit(history)
         forecast = model.predict(target.rename(columns={"sale_date": "ds"})[["ds"]])
         preds.loc[target.index] = np.clip(forecast["yhat"].to_numpy(), 0, None)
-    return preds.to_numpy()
+        if return_train:
+            fitted = model.predict(history[["ds"]])
+            train_actual.append(history["y"].to_numpy())
+            train_pred.append(np.clip(fitted["yhat"].to_numpy(), 0, None))
+    if not return_train:
+        return preds.to_numpy()
+    return preds.to_numpy(), np.concatenate(train_actual), np.concatenate(train_pred)
 
 
-def run(dataset: str, level: str, n_folds: int, horizon: int, skip_prophet: bool) -> pd.DataFrame:
+def run(dataset: str, level: str, n_folds: int, horizon: int, skip_prophet: bool) -> tuple[pd.DataFrame, pd.DataFrame, pd.Series]:
+    """롤링 백테스트. (검증 예측 행, fold 별 학습 오차, 데이터 날짜) 를 돌려준다."""
     data_dir, loader = DATASETS[dataset]
     daily = to_daily(loader(data_dir), level=level)
     daily["sale_date"] = pd.to_datetime(daily["sale_date"])
@@ -79,20 +100,24 @@ def run(dataset: str, level: str, n_folds: int, horizon: int, skip_prophet: bool
     features = make_features(daily, level)  # item = level 컬럼
     feat_dates = features["sale_date"]
 
-    rows = []
+    rows, train_rows = [], []
     for fold, cutoff in enumerate(backtest_cutoffs(daily["sale_date"], n_folds, horizon), start=1):
         train, test = split_by_cutoff(daily, cutoff, horizon)
         print(f"[fold {fold}] 학습 ~{cutoff.date()} / 검증 {test['sale_date'].min().date()} ~ {test['sale_date'].max().date()}")
 
         preds = {"naive_lag7": predict_naive(daily, test, level)}
         if not skip_prophet:
-            preds["prophet_per_series"] = predict_prophet(train, test, level)
+            pred, tr_actual, tr_pred = predict_prophet(train, test, level, return_train=True)
+            preds["prophet_per_series"] = pred
+            train_rows.append({"model": "prophet_per_series", "fold": fold, **_train_score(tr_actual, tr_pred)})
 
         train_mask = feat_dates <= cutoff
         test_mask = (feat_dates > cutoff) & (feat_dates <= cutoff + pd.Timedelta(days=horizon))
         test_order = features.loc[test_mask, ["store_id", "item", "sale_date"]].astype({"store_id": int, "item": str})
         for name in FEATURE_SETS:
-            pred = pd.Series(fit_predict(features, train_mask, test_mask, name), index=pd.MultiIndex.from_frame(test_order))
+            test_pred, tr_actual, tr_pred = fit_predict(features, train_mask, test_mask, name, return_train=True)
+            train_rows.append({"model": f"lgbm_{name}", "fold": fold, **_train_score(tr_actual, tr_pred)})
+            pred = pd.Series(test_pred, index=pd.MultiIndex.from_frame(test_order))
             keys = pd.MultiIndex.from_frame(test[["store_id", level, "sale_date"]].astype({"store_id": int, level: str}))
             preds[f"lgbm_{name}"] = pred.reindex(keys).to_numpy()
 
@@ -102,7 +127,54 @@ def run(dataset: str, level: str, n_folds: int, horizon: int, skip_prophet: bool
                 "item": test[level].to_numpy(), "sale_date": test["sale_date"].to_numpy(),
                 "actual": test["quantity"].to_numpy(), "pred": pred,
             }))
-    return pd.concat(rows, ignore_index=True)
+    return pd.concat(rows, ignore_index=True), pd.DataFrame(train_rows), daily["sale_date"]
+
+
+def _train_score(actual, pred) -> dict:
+    result = score(actual, pred)
+    return {"train_wape": result["wape"], "train_mae": result["mae"]}
+
+
+def build_model_metrics(results: pd.DataFrame, train_scores: pd.DataFrame, dates: pd.Series, dataset: str) -> dict:
+    """서버에 보낼 모델별 metrics (#107 형식).
+
+    dataset, wape, mae, rmse, train_period(첫 fold 학습 기간), test_period(전체 검증 기간),
+    backtest_sample(날짜별 전체 판매량 합계의 실제·예측, 최대 60개), folds(fold 별 학습/검증 오차)
+    """
+    test_dates = pd.to_datetime(results["sale_date"])
+    first_cutoff = test_dates.min() - pd.Timedelta(days=1)
+    metrics_by_model = {}
+    for model, server_name in SERVER_MODEL_NAMES.items():
+        part = results[results["model"] == model]
+        if part.empty:
+            continue
+        overall = score(part["actual"], part["pred"])
+        daily_total = part.groupby("sale_date")[["actual", "pred"]].sum().tail(BACKTEST_SAMPLE_MAX)
+        folds = []
+        for fold, fold_part in part.groupby("fold"):
+            test_score = score(fold_part["actual"], fold_part["pred"])
+            train_score = train_scores[(train_scores["model"] == model) & (train_scores["fold"] == fold)].iloc[0]
+            folds.append({
+                "fold": int(fold),
+                "train_wape": round(float(train_score["train_wape"]), 4),
+                "test_wape": round(test_score["wape"], 4),
+                "train_mae": round(float(train_score["train_mae"]), 3),
+                "test_mae": round(test_score["mae"], 3),
+            })
+        metrics_by_model[server_name] = {
+            "dataset": dataset,
+            "wape": round(overall["wape"], 4),
+            "mae": round(overall["mae"], 3),
+            "rmse": round(overall["rmse"], 3),
+            "train_period": {"from": str(pd.to_datetime(dates).min().date()), "to": str(first_cutoff.date())},
+            "test_period": {"from": str(test_dates.min().date()), "to": str(test_dates.max().date())},
+            "backtest_sample": [
+                {"ds": str(pd.Timestamp(ds).date()), "actual": round(float(r.actual), 1), "pred": round(float(r.pred), 1)}
+                for ds, r in daily_total.iterrows()
+            ],
+            "folds": folds,
+        }
+    return metrics_by_model
 
 
 def summarize(results: pd.DataFrame, out_dir: Path, dataset: str, level: str) -> str:
@@ -161,9 +233,13 @@ def main() -> None:
     out_dir = Path(args.out_dir) / args.dataset
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    results = run(args.dataset, args.level, args.folds, args.horizon, args.skip_prophet)
+    results, train_scores, dates = run(args.dataset, args.level, args.folds, args.horizon, args.skip_prophet)
     print()
     print(summarize(results, out_dir, args.dataset, args.level))
+
+    model_metrics = build_model_metrics(results, train_scores, dates, args.dataset)
+    (out_dir / "model_metrics.json").write_text(json.dumps(model_metrics, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"\n서버용 metrics (#107 형식): {out_dir / 'model_metrics.json'} ({', '.join(model_metrics)})")
     print(f"\n저장 위치: {out_dir.resolve()}")
 
 
