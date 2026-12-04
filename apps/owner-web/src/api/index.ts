@@ -7,7 +7,7 @@
  * 서버 경로: server/app/api/v1/ (client.ts가 /api/v1 붙임)
  */
 import type {
-  DashboardSummary, DraftDetail, DraftItem, DraftStatus, DraftSummary, InventoryChange, InventoryItem, Item, ItemInput,
+  DashboardSummary, DraftDetail, DraftGenerateResult, DraftItem, DraftStatus, DraftSummary, InventoryChange, InventoryItem, Item, ItemInput,
   Menu, MenuInput, OrderDetail, OrderStatus, OrderSummary, SalesUploadResult, Store, StoreInput, Supplier, SupplierInput, User,
 } from '../types';
 import { BUSINESS_TYPE } from '../constants';
@@ -475,7 +475,31 @@ async function fetchDraft(id: number): Promise<DraftDetail> {
   return { ...toDraftSummary(draft), items };
 }
 
+/** POST /order-drafts/generate 응답 (#65, #78) */
+type DraftGenerateResponse = {
+  message: string;
+  created: boolean;
+  draft: DraftResponse | null;
+  skippedMenus?: { menuId: number; menuName: string }[];
+  resetItemIds?: number[];
+};
+
 export const draftsApi = {
+  /**
+   * AI 초안 새로 만들기 (#93). body 없이 보냄
+   * 오늘 대기(PENDING) 초안이 있으면 서버가 새로 안 만들고 갱신함 (추천이 바뀐 품목은 고친 수량 초기화, #78)
+   */
+  async generate(): Promise<DraftGenerateResult> {
+    if (USE_MOCK) return mockResponse(() => draftsMock.generate(mockScenario() === 'empty'));
+    const result = await request<DraftGenerateResponse>('/order-drafts/generate', { method: 'POST' });
+    return {
+      message: result.message,
+      created: result.created,
+      draftId: result.draft?.id ?? null,
+      skippedMenus: (result.skippedMenus ?? []).map((menu) => menu.menuName),
+      resetCount: result.resetItemIds?.length ?? 0,
+    };
+  },
   list: async (): Promise<DraftSummary[]> =>
     USE_MOCK ? mockResponse(() => mockList(draftsMock.list())) : (await request<DraftResponse[]>('/order-drafts/')).map(toDraftSummary),
   get: (id: number): Promise<DraftDetail> =>

@@ -469,3 +469,16 @@ button.unassigned-chip:hover, button.unassigned-chip.active { border-color: #e29
 .reset-revert-button:hover:not(:disabled) { border-color: #2c6fcf; background: #f0f6ff; }
 .reset-revert-button:disabled { opacity: .6; cursor: wait; }
 .reset-chip { display: inline-flex; align-items: center; gap: 3px; width: fit-content; padding: 2px 7px; border-radius: 10px; color: #2563c2; background: #e6f0fe; font-size: 12px; font-style: normal; font-weight: 700; }
+
+/* 발주 초안: AI 초안 새로 만들기 (#93) */
+.add-item-button:disabled { opacity: .65; cursor: wait; }
+.draft-generate-result { display: flex; align-items: center; gap: 9px; margin-bottom: 16px; padding: 12px 15px; border: 1px solid #cce8db; border-radius: 8px; color: #237853; background: #edf9f3; font-size: 13px; font-weight: 600; }
+.draft-generate-result.error { border-color: #f1c7c7; color: #c43d3d; background: #fff5f5; }
+.draft-generate-result > button { margin-left: auto; color: inherit; }
+.draft-generated-notice { display: flex; align-items: flex-start; gap: 11px; margin-bottom: 16px; padding: 14px 17px; border: 1px solid #cce8db; border-radius: 9px; color: #27855e; background: #effaf5; }
+.draft-generated-notice svg { flex: none; margin-top: 1px; }
+.draft-generated-notice strong { color: #1f5f44; font-size: 13px; }
+.draft-generated-notice p { margin-top: 3px; color: #4f7a66; font-size: 12px; line-height: 1.5; }
+.draft-generated-notice .skipped-menus { color: #a2600d; }
+.draft-generated-notice > button { margin-left: auto; color: #6f8f80; }
+.inventory-modal-actions button.generate-submit { color: white; border-color: #286fd2; background: #286fd2; }
