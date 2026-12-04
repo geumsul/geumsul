@@ -189,11 +189,10 @@ export type OrderSummary = {
   amount: number | null; // 합계 금액. 단가 없으면 null → "-"
   status: OrderStatus;
   /**
-   * 입고 예정일 (YYYY-MM-DD). 서버에 아직 없어서 화면에서 계산함 (#95)
-   * = 발주일 + 품목 리드타임. 품목이 여러 개면 가장 늦은 품목 기준. 리드타임을 모르면 null
+   * 입고 예정일 (YYYY-MM-DD). 서버 expected_arrival_date (#95, BE 계산)
+   * = 발주일 + 품목 리드타임, 품목이 여러 개면 가장 늦은 품목 기준. null이면 화면에 "-"
    */
   expectedDate: string | null;
-  leadTimeDays?: number | null; // 계산에 쓴 리드타임 (가장 늦은 품목). 서버가 예정일을 주면 null
 };
 
 export type OrderItem = {
@@ -204,6 +203,7 @@ export type OrderItem = {
   received: number;
   unit: string;
   price: number | null;
+  expectedDate?: string | null; // 품목별 입고 예정일 (서버 items[].expected_arrival_date, #95)
 };
 
 export type OrderDetail = OrderSummary & { items: OrderItem[] };

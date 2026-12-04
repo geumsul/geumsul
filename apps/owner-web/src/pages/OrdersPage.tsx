@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ordersApi } from '../api';
 import type { OrderDetail, OrderStatus, OrderSummary } from '../types';
 import { useAsync } from '../hooks/useAsync';
-import { daysPast, formatDate, formatMonthDay, formatRelative, formatTime, formatWon } from '../utils/format';
+import { daysPast, formatDate, formatMonthDay, formatRelative, formatTime, formatWon, localDateString } from '../utils/format';
 
 /** 입고 예정일이 지났는데 아직 입고 안 된 발주 (#95) */
 const lateDays = (order: OrderSummary) => (order.status === 'ordered' && order.expectedDate ? Math.max(0, daysPast(order.expectedDate)) : 0);
@@ -64,7 +64,7 @@ function OrderDetailView({ orderId, onBack, onChanged }: { orderId: number; onBa
             <div className="order-detail-title"><div><h1>{current.supplier ? `${current.supplier} 발주 상세` : '발주 상세'}</h1><p>발주번호 OF-{current.id} · {formatDate(current.orderedAt)} {formatTime(current.orderedAt)}</p></div><OrderStatusBadge status={current.status} /></div>
             {notice && <div className="receipt-success"><Icon name="check" size={18} /><span>{notice}</span><button onClick={() => setNotice('')} aria-label="안내 닫기"><Icon name="close" size={15} /></button></div>}
             <section className="order-info-strip">
-              <div><span>거래처</span><strong>{current.supplier || '-'}</strong></div><div><span>입고 예정일</span><strong><ExpectedDate order={current} /></strong>{current.leadTimeDays != null && <small className="expected-basis">발주일 + 리드타임 {current.leadTimeDays}일{current.items.length > 1 ? ' (가장 늦은 품목)' : ''}</small>}</div><div><span>발주 품목</span><strong>{current.items.length}개</strong></div><div><span>총 발주 금액</span><strong>{formatWon(current.amount)}{current.amount !== null && '원'}</strong></div>
+              <div><span>거래처</span><strong>{current.supplier || '-'}</strong></div><div><span>입고 예정일</span><strong><ExpectedDate order={current} /></strong>{current.expectedDate && current.items.length > 1 && <small className="expected-basis">가장 늦은 품목 기준</small>}</div><div><span>발주 품목</span><strong>{current.items.length}개</strong></div><div><span>총 발주 금액</span><strong>{formatWon(current.amount)}{current.amount !== null && '원'}</strong></div>
             </section>
             {lateDays(current) > 0 && current.expectedDate && (
               <div className="order-late-notice" role="alert">
@@ -76,11 +76,12 @@ function OrderDetailView({ orderId, onBack, onChanged }: { orderId: number; onBa
               <div className="receipt-card-heading"><div><h2>{done ? '입고 내역' : '입고 확인'}</h2><p>{done ? '입고 완료된 발주예요.' : '물건을 다 받으면 전량 입고를 눌러주세요. 발주 수량 그대로 재고에 더해져요.'}</p></div></div>
               {current.items.length === 0 ? <EmptyState title="발주 품목이 없어요" /> : (
                 <table className="receipt-table">
-                  <thead><tr><th>품목명</th><th className="right">발주 수량</th><th className="right">받은 수량</th><th>상태</th></tr></thead>
+                  <thead><tr><th>품목명</th><th className="right">발주 수량</th><th>입고 예정</th><th className="right">받은 수량</th><th>상태</th></tr></thead>
                   <tbody>{current.items.map((item) => {
                     return <tr key={item.id} className={done ? 'received-row' : ''}>
                       <td><div className="inventory-name"><span>{item.name.slice(0, 1)}</span><div><strong>{item.name}</strong><small>{item.detail}</small></div></div></td>
                       <td className="right"><strong>{item.ordered.toLocaleString()} {item.unit}</strong></td>
+                      <td>{item.expectedDate ? formatMonthDay(item.expectedDate) : '-'}</td>
                       <td className="right">{done ? <span className="received-count">{item.received.toLocaleString()} {item.unit}</span> : '-'}</td>
                       <td>{done ? <StatusBadge tone="success">입고 완료</StatusBadge> : <StatusBadge tone="neutral">입고 전</StatusBadge>}</td>
                     </tr>;
@@ -119,7 +120,7 @@ export function OrdersPage() {
           const countOf = (status: OrderStatus) => list.filter((order) => order.status === status).length;
           const visible = filter === 'all' ? list : list.filter((order) => order.status === filter);
           const grouped = visible.reduce<Record<string, OrderSummary[]>>((result, order) => {
-            const key = order.orderedAt.slice(0, 10);
+            const key = localDateString(order.orderedAt); // UTC 시각이라 한국 날짜로 바꿔서 묶음
             return { ...result, [key]: [...(result[key] ?? []), order] };
           }, {});
           return <>
