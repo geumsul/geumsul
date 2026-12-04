@@ -16,10 +16,19 @@ class ExplanationFactor(BaseModel):
     effect: Optional[float] = None  # 추천 수량에 준 영향 (+ 늘림 / - 줄임, 재료 단위)
 
 
+class ExplanationModel(BaseModel):
+    """이 품목 계산에 쓴 예측 모델 (#119)."""
+    name: str        # model_versions.name (예: menu_demand_lgbm_global)
+    version: str     # 예: 2026.12.04
+    algorithm: str   # 예: lightgbm
+
+
 class Explanation(BaseModel):
     """예측 근거 (#65, predict_reason 대체)."""
     factors: List[ExplanationFactor] = []
     cold_start: bool = False        # 판매 이력이 부족해 대체 방식으로 예측한 메뉴가 섞였으면 true
+    # 쓴 예측 모델 (#119). 예측 없이 안전재고만으로 들어간 품목, 모델이 섞인 품목, #119 이전 초안은 null
+    model: Optional[ExplanationModel] = None
 
 
 class OrderDraftItemResponse(BaseModel):
@@ -67,6 +76,11 @@ class OrderDraftResponse(BaseModel):
     created_at: datetime
     item_count: int = 0                    # 품목 수 (#54)
     total_amount: Optional[int] = None     # 합계 금액 — 금액 있는 품목 합 (하나도 없으면 null) (#54)
+    # 이 초안을 만든 예측 모델 (#119). 기본은 설정 DRAFT_MODEL_NAME 모델, 그 예측이 없으면 대체 모델.
+    # 품목들이 모두 같은 모델일 때만 값이 있고, 모델이 섞였거나 정보가 없으면(이전 초안·더미) null
+    model_name: Optional[str] = None
+    model_version: Optional[str] = None
+    algorithm: Optional[str] = None
     items: List[OrderDraftItemResponse] = []
 
 

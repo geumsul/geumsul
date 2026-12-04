@@ -125,6 +125,17 @@ def draft_item_view(item: OrderDraftItem, products: dict[int, dict]) -> dict:
     }
 
 
+def _draft_model(items: list[dict]) -> dict:
+    """초안 단위 예측 모델 (#119). 품목 explanation.model 이 모두 같으면 그 값, 섞였거나 없으면 null."""
+    models = set()
+    for item in items:
+        model = (item["explanation"] or {}).get("model")
+        if isinstance(model, dict):
+            models.add((model.get("name"), model.get("version"), model.get("algorithm")))
+    name, version, algorithm = next(iter(models)) if len(models) == 1 else (None, None, None)
+    return {"model_name": name, "model_version": version, "algorithm": algorithm}
+
+
 def draft_view(draft: OrderDraft, products: dict[int, dict]) -> dict:
     items = [draft_item_view(i, products) for i in sorted(draft.items, key=lambda i: i.id)]
     return {
@@ -134,6 +145,7 @@ def draft_view(draft: OrderDraft, products: dict[int, dict]) -> dict:
         "created_at": draft.created_at,
         "item_count": len(items),
         "total_amount": _total([i["amount"] for i in items]),
+        **_draft_model(items),
         "items": items,
     }
 
