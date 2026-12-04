@@ -78,3 +78,16 @@ export function todayString() {
 export function formatWon(value: number | null) {
   return value === null ? '-' : value.toLocaleString('ko-KR');
 }
+
+/** 날짜(또는 시각)에서 days일 뒤 날짜 (YYYY-MM-DD, 로컬 기준) */
+export function addDays(value: string, days: number) {
+  const date = toDate(value);
+  date.setDate(date.getDate() + days);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+/** 오늘보다 며칠 지났는지 (YYYY-MM-DD 기준, 안 지났으면 0 이하) */
+export function daysPast(value: string) {
+  const day = 24 * 60 * 60 * 1000;
+  return Math.round((toDate(todayString()).getTime() - toDate(value.slice(0, 10)).getTime()) / day);
+}

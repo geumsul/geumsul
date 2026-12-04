@@ -11,6 +11,7 @@ import type {
   Menu, MenuInput, OrderDetail, OrderStatus, OrderSummary, SalesUploadResult, Store, StoreInput, Supplier, SupplierInput, User,
 } from '../types';
 import { BUSINESS_TYPE } from '../constants';
+import { addDays } from '../utils/format';
 import { ApiError, USE_MOCK, mockList, mockResponse, mockScenario, request, tokenStorage } from './client';
 import { accountMock } from '../mocks/account';
 import { itemsMock } from '../mocks/items';
@@ -530,7 +531,35 @@ export const draftsApi = {
 /* ---------- 발주 · 입고 ---------- */
 
 type OrderItemResponse = { id: number; productId: number; quantity: number; productName?: string | null; unit?: string | null; supplierName?: string | null; unitPrice?: number | null };
-type OrderResponse = { id: number; status: string; createdAt: string; itemCount?: number; totalAmount?: number | null; items?: OrderItemResponse[] };
+type OrderResponse = {
+  id: number; status: string; createdAt: string; itemCount?: number; totalAmount?: number | null; items?: OrderItemResponse[];
+  // TODO(#95): 서버가 입고 예정일을 주면 필드명 맞추기. 지금은 없어서 화면에서 계산함
+  expectedDate?: string | null;
+  expectedDeliveryDate?: string | null;
+};
+
+/**
+ * 품목 id → 리드타임(일). 입고 예정일 계산용 (#95)
+ * 지난 발주에 삭제된 품목이 있을 수 있어서 삭제된 품목도 포함해서 받음
+ */
+async function leadTimeMap() {
+  const products = await request<ProductResponse[]>('/products/?include_inactive=true');
+  return new Map(products.map((product) => [product.id, product.leadTime]));
+}
+type LeadTimes = Awaited<ReturnType<typeof leadTimeMap>>;
+
+/**
+ * 입고 예정일 = 발주일 + 리드타임. 품목이 여러 개면 가장 늦은 품목 기준 (#95, 기준은 BE와 확인 중)
+ * 서버가 예정일을 주면 그 값을 씀. 리드타임 모르는 품목만 있으면 null
+ */
+function expectedOf(order: OrderResponse, leadTimes: LeadTimes): { expectedDate: string | null; leadTimeDays: number | null } {
+  const fromServer = order.expectedDate ?? order.expectedDeliveryDate;
+  if (fromServer) return { expectedDate: fromServer.slice(0, 10), leadTimeDays: null };
+  const days = (order.items ?? []).map((item) => leadTimes.get(item.productId)).filter((value): value is number => value != null);
+  if (days.length === 0) return { expectedDate: null, leadTimeDays: null };
+  const leadTimeDays = Math.max(...days);
+  return { expectedDate: addDays(order.createdAt, leadTimeDays), leadTimeDays };
+}
 
 /** 서버 DELIVERED → 입고 완료, 나머지(ORDERED 등)는 발주됨 */
 const toOrderStatus = (status: string): OrderStatus => (status.toUpperCase() === 'DELIVERED' ? 'received' : 'ordered');
@@ -541,19 +570,19 @@ function supplierText(items: OrderItemResponse[]) {
   return names.length <= 1 ? names[0] ?? '' : `${names[0]} 외 ${names.length - 1}곳`;
 }
 
-const toOrderSummary = (order: OrderResponse): OrderSummary => ({
+const toOrderSummary = (order: OrderResponse, leadTimes: LeadTimes): OrderSummary => ({
   id: order.id,
   orderedAt: order.createdAt,
   supplier: supplierText(order.items ?? []),
   itemCount: order.itemCount ?? order.items?.length ?? null,
   amount: order.totalAmount ?? null,
   status: toOrderStatus(order.status),
-  expectedDate: null, // 서버에 입고 예정일 없음
+  ...expectedOf(order, leadTimes),
 });
 
 async function fetchOrder(id: number): Promise<OrderDetail> {
-  const [order, labels] = await Promise.all([request<OrderResponse>(`/orders/${id}`), productLabels()]);
-  const summary = toOrderSummary(order);
+  const [order, labels, leadTimes] = await Promise.all([request<OrderResponse>(`/orders/${id}`), productLabels(), leadTimeMap()]);
+  const summary = toOrderSummary(order, leadTimes);
   const items = (order.items ?? []).map((line) => {
     const ordered = Number(line.quantity);
     return {
@@ -575,7 +604,10 @@ const normalizeStatus = <T extends { status: string }>(order: T) =>
 
 export const ordersApi = {
   list: async (): Promise<OrderSummary[]> =>
-    USE_MOCK ? (await mockResponse(() => mockList(ordersMock.list()))).map(normalizeStatus) : (await request<OrderResponse[]>('/orders/')).map(toOrderSummary),
+    USE_MOCK ? (await mockResponse(() => mockList(ordersMock.list()))).map(normalizeStatus) : await (async () => {
+      const [orders, leadTimes] = await Promise.all([request<OrderResponse[]>('/orders/'), leadTimeMap()]);
+      return orders.map((order) => toOrderSummary(order, leadTimes));
+    })(),
   get: async (id: number): Promise<OrderDetail> =>
     USE_MOCK ? normalizeStatus(await mockResponse(() => ordersMock.get(id))) : fetchOrder(id),
   /** 전량 입고 (PM 결정: 부분 입고·메모 없음, body 없이 보냄) */

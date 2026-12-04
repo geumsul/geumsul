@@ -2,7 +2,24 @@ import { useState } from 'react';
 import { ordersApi } from '../api';
 import type { OrderDetail, OrderStatus, OrderSummary } from '../types';
 import { useAsync } from '../hooks/useAsync';
-import { formatDate, formatMonthDay, formatRelative, formatTime, formatWon } from '../utils/format';
+import { daysPast, formatDate, formatMonthDay, formatRelative, formatTime, formatWon } from '../utils/format';
+
+/** 입고 예정일이 지났는데 아직 입고 안 된 발주 (#95) */
+const lateDays = (order: OrderSummary) => (order.status === 'ordered' && order.expectedDate ? Math.max(0, daysPast(order.expectedDate)) : 0);
+
+/** 입고 예정일 표시: 날짜 + (지남 N일 / 오늘). 없으면 "-" */
+function ExpectedDate({ order }: { order: OrderSummary }) {
+  if (!order.expectedDate) return <>-</>;
+  const late = lateDays(order);
+  const today = order.status === 'ordered' && daysPast(order.expectedDate) === 0;
+  return (
+    <span className={`expected-date ${late > 0 ? 'late' : ''}`}>
+      {formatMonthDay(order.expectedDate)}
+      {late > 0 && <em className="late-badge">{late}일 지남</em>}
+      {today && <em className="today-badge">오늘</em>}
+    </span>
+  );
+}
 import { Icon } from '../components/Icon';
 import { PageHeading } from '../components/PageHeading';
 import { ORDER_STATUS_LABEL, OrderStatusBadge, StatusBadge } from '../components/StatusBadge';
@@ -47,8 +64,14 @@ function OrderDetailView({ orderId, onBack, onChanged }: { orderId: number; onBa
             <div className="order-detail-title"><div><h1>{current.supplier ? `${current.supplier} 발주 상세` : '발주 상세'}</h1><p>발주번호 OF-{current.id} · {formatDate(current.orderedAt)} {formatTime(current.orderedAt)}</p></div><OrderStatusBadge status={current.status} /></div>
             {notice && <div className="receipt-success"><Icon name="check" size={18} /><span>{notice}</span><button onClick={() => setNotice('')} aria-label="안내 닫기"><Icon name="close" size={15} /></button></div>}
             <section className="order-info-strip">
-              <div><span>거래처</span><strong>{current.supplier || '-'}</strong></div><div><span>입고 예정일</span><strong>{current.expectedDate ? formatMonthDay(current.expectedDate) : '-'}</strong></div><div><span>발주 품목</span><strong>{current.items.length}개</strong></div><div><span>총 발주 금액</span><strong>{formatWon(current.amount)}{current.amount !== null && '원'}</strong></div>
+              <div><span>거래처</span><strong>{current.supplier || '-'}</strong></div><div><span>입고 예정일</span><strong><ExpectedDate order={current} /></strong>{current.leadTimeDays != null && <small className="expected-basis">발주일 + 리드타임 {current.leadTimeDays}일{current.items.length > 1 ? ' (가장 늦은 품목)' : ''}</small>}</div><div><span>발주 품목</span><strong>{current.items.length}개</strong></div><div><span>총 발주 금액</span><strong>{formatWon(current.amount)}{current.amount !== null && '원'}</strong></div>
             </section>
+            {lateDays(current) > 0 && current.expectedDate && (
+              <div className="order-late-notice" role="alert">
+                <Icon name="alert" size={18} />
+                <div><strong>입고 예정일({formatMonthDay(current.expectedDate)})이 {lateDays(current)}일 지났어요</strong><p>물건을 받았으면 아래 전량 입고를 눌러주세요. 아직 안 왔으면 거래처에 확인해보세요.</p></div>
+              </div>
+            )}
             <section className="receipt-card">
               <div className="receipt-card-heading"><div><h2>{done ? '입고 내역' : '입고 확인'}</h2><p>{done ? '입고 완료된 발주예요.' : '물건을 다 받으면 전량 입고를 눌러주세요. 발주 수량 그대로 재고에 더해져요.'}</p></div></div>
               {current.items.length === 0 ? <EmptyState title="발주 품목이 없어요" /> : (
@@ -102,7 +125,7 @@ export function OrdersPage() {
           return <>
             <section className="order-history-summary">
               <div><span><Icon name="history" size={20} /></span><p>전체 발주<strong>{list.length}<small>건</small></strong></p></div>
-              <div><span><Icon name="inventory" size={20} /></span><p>입고 대기<strong>{list.length - countOf('received')}<small>건</small></strong></p></div>
+              <div><span><Icon name="inventory" size={20} /></span><p>입고 대기<strong>{list.length - countOf('received')}<small>건</small></strong></p>{list.some((order) => lateDays(order) > 0) && <em className="late-count">예정일 지남 {list.filter((order) => lateDays(order) > 0).length}건</em>}</div>
               <div><span><Icon name="check" size={20} /></span><p>전체 발주 금액<strong>{formatWon(sumAmount(list))}{sumAmount(list) !== null && <small>원</small>}</strong></p></div>
             </section>
             {/* TODO: 조회 기간 선택 기능 */}
@@ -119,11 +142,11 @@ export function OrdersPage() {
                 <div className="order-group-date"><strong>{formatDate(date)}</strong><span>발주 {dateOrders.length}건{sumAmount(dateOrders) !== null && ` · 총 ${formatWon(sumAmount(dateOrders))}원`}</span></div>
                 <div className="order-history-table-wrap"><table className="order-history-table">
                   <thead><tr><th>발주일</th><th>거래처</th><th className="right">품목 수</th><th className="right">발주 금액</th><th>상태</th><th>입고 예정</th><th /></tr></thead>
-                  <tbody>{dateOrders.map((order) => <tr key={order.id} onClick={() => setSelectedId(order.id)}>
+                  <tbody>{dateOrders.map((order) => <tr key={order.id} className={lateDays(order) > 0 ? 'late-row' : ''} onClick={() => setSelectedId(order.id)}>
                     <td><strong>{formatRelative(order.orderedAt)}</strong><small>OF-{order.id}</small></td>
                     <td>{order.supplier ? <><span className="supplier-order-icon">{order.supplier.slice(0, 1)}</span><strong>{order.supplier}</strong></> : '-'}</td>
                     <td className="right">{order.itemCount !== null ? `${order.itemCount}개` : '-'}</td><td className="right order-amount">{order.amount !== null ? `${formatWon(order.amount)}원` : '-'}</td>
-                    <td><OrderStatusBadge status={order.status} /></td><td>{order.expectedDate ? formatMonthDay(order.expectedDate) : '-'}</td><td><button aria-label="상세 보기"><Icon name="chevron" size={17} /></button></td>
+                    <td><OrderStatusBadge status={order.status} /></td><td><ExpectedDate order={order} /></td><td><button aria-label="상세 보기"><Icon name="chevron" size={17} /></button></td>
                   </tr>)}</tbody>
                 </table></div>
               </div>)}
