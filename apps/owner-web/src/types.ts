@@ -188,11 +188,7 @@ export type OrderSummary = {
   itemCount: number | null;
   amount: number | null; // 합계 금액. 단가 없으면 null → "-"
   status: OrderStatus;
-  /**
-   * 입고 예정일 (YYYY-MM-DD). 서버 expected_arrival_date (#95, BE 계산)
-   * = 발주일 + 품목 리드타임, 품목이 여러 개면 가장 늦은 품목 기준. null이면 화면에 "-"
-   */
-  expectedDate: string | null;
+  expectedDate: string | null; // YYYY-MM-DD. 서버에 아직 없음
 };
 
 export type OrderItem = {
@@ -203,7 +199,6 @@ export type OrderItem = {
   received: number;
   unit: string;
   price: number | null;
-  expectedDate?: string | null; // 품목별 입고 예정일 (서버 items[].expected_arrival_date, #95)
 };
 
 export type OrderDetail = OrderSummary & { items: OrderItem[] };
@@ -220,4 +215,33 @@ export type DashboardSummary = {
   todaySalesRevenue: number | null; // 오늘 판매 금액
   weeklySales: { date: string; amount: number }[]; // 최근 7일 일별 매출
   unreadAlertsCount: number;
+};
+
+/* ---------- 예측 성능 (#108) ---------- */
+
+/** 백테스트 한 날. ds = 날짜 (YYYY-MM-DD) */
+export type BacktestPoint = { ds: string; actual: number; pred: number };
+
+/** 모델 성능 지표. 서버에서 키가 전부 선택이라 없을 수 있음 → 화면에서 "-" */
+export type ModelMetrics = {
+  dataset?: string | null; // 'maven' 등
+  wape?: number | null; // 주 지표. 0.149 = 평균 14.9% 빗나감
+  mae?: number | null;
+  rmse?: number | null;
+  trainPeriod?: { from?: string | null; to?: string | null } | null;
+  testPeriod?: { from?: string | null; to?: string | null } | null;
+  backtestSample?: BacktestPoint[] | null; // 최대 60개
+  folds?: { fold: number; trainWape?: number | null; testWape?: number | null; trainMae?: number | null; testMae?: number | null }[] | null;
+};
+
+/** GET /model-versions 한 줄 (최신순 배열) */
+export type ModelVersion = {
+  id: number;
+  name: string; // menu_demand = Prophet 기준선, menu_demand_lgbm_global = LightGBM
+  version: string;
+  algorithm: string;
+  metrics: ModelMetrics | null;
+  isActive: boolean;
+  trainedAt: string | null;
+  createdAt: string;
 };
