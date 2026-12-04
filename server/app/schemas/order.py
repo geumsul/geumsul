@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict
@@ -25,6 +25,8 @@ class OrderItemResponse(BaseModel):
     unit_price: Optional[int] = None      # 묶음 1개 가격 (원)
     pack_size: Optional[Quantity] = None  # 묶음 1개에 든 기본 단위 수량
     amount: Optional[int] = None          # 금액 = 수량 ÷ pack_size × unit_price (단가 없으면 null)
+    # 입고 예정일 (#114) = 발주일(KST) + 품목 리드타임. 리드타임 없으면 null
+    expected_arrival_date: Optional[date] = None
 
 
 class OrderResponse(BaseModel):
@@ -41,4 +43,6 @@ class OrderResponse(BaseModel):
     supplier_name: Optional[str] = None
     item_count: int = 0                    # 품목 수 (#54)
     total_amount: Optional[int] = None     # 합계 금액 (#54)
+    # 입고 예정일 (#114) = 품목 입고 예정일 중 가장 늦은 날. 리드타임 있는 품목이 없으면 null
+    expected_arrival_date: Optional[date] = None
     items: List[OrderItemResponse] = []

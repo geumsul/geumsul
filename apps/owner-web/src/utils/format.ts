@@ -78,3 +78,19 @@ export function todayString() {
 export function formatWon(value: number | null) {
   return value === null ? '-' : value.toLocaleString('ko-KR');
 }
+
+
+/** 오늘보다 며칠 지났는지 (YYYY-MM-DD 기준, 안 지났으면 0 이하) */
+export function daysPast(value: string) {
+  const day = 24 * 60 * 60 * 1000;
+  return Math.round((toDate(todayString()).getTime() - toDate(value.slice(0, 10)).getTime()) / day);
+}
+
+/**
+ * 시각 → 그 사람 날짜 (YYYY-MM-DD, 로컬 = 한국 시간)
+ * 서버 created_at 은 UTC("...Z")라 앞 10글자만 자르면 오전 9시 전 발주가 전날로 묶임 (#95)
+ */
+export function localDateString(value: string) {
+  const date = toDate(value);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}

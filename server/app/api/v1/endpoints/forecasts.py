@@ -31,6 +31,9 @@ def get_forecasts(
     date_from: Optional[date] = Query(default=None, alias="from", description="시작일 (기본: 오늘)"),
     date_to: Optional[date] = Query(default=None, alias="to", description="종료일 (기본: 시작일 + 6일)"),
     menu_id: Optional[int] = Query(default=None, description="메뉴 하나만 보기"),
+    model_name: Optional[str] = Query(
+        default=None, description="모델 하나만 보기 (예: menu_demand_lgbm_global). 없으면 활성 모델 전체"
+    ),
 ):
     """내 매장의 예측 (활성 모델 버전만). 날짜·메뉴 순. 기간은 최대 92일."""
-    return ForecastService.get_forecasts(db, store.id, date_from, date_to, menu_id)
+    return ForecastService.get_forecasts(db, store.id, date_from, date_to, menu_id, model_name)

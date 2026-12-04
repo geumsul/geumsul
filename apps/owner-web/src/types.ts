@@ -167,6 +167,15 @@ export type DraftItem = {
 
 export type DraftDetail = DraftSummary & { items: DraftItem[] };
 
+/** AI 초안 새로 만들기 결과 (POST /order-drafts/generate, #93) */
+export type DraftGenerateResult = {
+  message: string; // 서버 안내 문구 (그대로 보여줌)
+  created: boolean; // true = 새 초안 / false = 오늘 대기 중인 초안을 갱신했거나 만들 게 없음
+  draftId: number | null; // 만들어지거나 갱신된 초안. 부족한 재료가 없고 오늘 초안도 없으면 null
+  skippedMenus: string[]; // 예측이 없어 계산에서 빠진 메뉴 이름
+  resetCount: number; // 추천이 바뀌어 사장님 수정값을 초기화한 품목 수 (#78)
+};
+
 /* ---------- 발주 · 입고 ---------- */
 
 // MVP는 부분 입고 없이 발주됨 → 입고 완료 두 단계만 씀
@@ -179,7 +188,11 @@ export type OrderSummary = {
   itemCount: number | null;
   amount: number | null; // 합계 금액. 단가 없으면 null → "-"
   status: OrderStatus;
-  expectedDate: string | null; // YYYY-MM-DD. 서버에 아직 없음
+  /**
+   * 입고 예정일 (YYYY-MM-DD). 서버 expected_arrival_date (#95, BE 계산)
+   * = 발주일 + 품목 리드타임, 품목이 여러 개면 가장 늦은 품목 기준. null이면 화면에 "-"
+   */
+  expectedDate: string | null;
 };
 
 export type OrderItem = {
@@ -190,6 +203,7 @@ export type OrderItem = {
   received: number;
   unit: string;
   price: number | null;
+  expectedDate?: string | null; // 품목별 입고 예정일 (서버 items[].expected_arrival_date, #95)
 };
 
 export type OrderDetail = OrderSummary & { items: OrderItem[] };

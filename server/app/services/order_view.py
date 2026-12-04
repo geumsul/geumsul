@@ -8,7 +8,12 @@
 - 금액 = 수량 ÷ pack_size × unit_price (pack_size 가 없으면 기본 단위 1개 가격으로 봄)
 - 단가가 없는 품목은 금액 null
 - 합계 금액 = 금액이 있는 품목들의 합 (금액 있는 품목이 하나도 없으면 null)
+
+입고 예정일 (#114, DB 컬럼 없이 응답에서 계산)
+- 품목 = 발주일(한국 시간 날짜) + 품목의 현재 리드타임(products.lead_time, 일). 리드타임 없으면 null
+- 발주 = 품목 입고 예정일 중 가장 늦은 날 (리드타임 있는 품목이 하나도 없으면 null)
 """
+from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Iterable
 
@@ -18,6 +23,9 @@ from app.models.order import Order
 from app.models.order_draft import OrderDraft, OrderDraftItem
 from app.models.product import Product
 from app.models.supplier import Supplier
+
+# dashboard_service 가 이 모듈을 import 하므로 KST 는 여기서 따로 정의 (순환 import 방지)
+KST = timezone(timedelta(hours=9))
 
 
 def load_products(db: Session, store_id: int, product_ids: Iterable[int]) -> dict[int, dict]:
@@ -47,6 +55,7 @@ def load_products(db: Session, store_id: int, product_ids: Iterable[int]) -> dic
             "supplier_name": supplier_names.get(p.supplier_id),
             "unit_price": p.unit_price,
             "pack_size": p.pack_size,
+            "lead_time": p.lead_time,
         }
         for p in products
     }
@@ -71,6 +80,22 @@ def _product_fields(product_id: int, quantity, products: dict[int, dict]) -> dic
         "pack_size": info.get("pack_size"),
         "amount": line_amount(quantity, info.get("unit_price"), info.get("pack_size")),
     }
+
+
+def order_date_kst(created_at: datetime | None) -> date | None:
+    """발주 시각 → 한국 시간 날짜. tz 정보가 없으면 UTC 로 본다 (SQLite 는 tz 없이 돌려줌)."""
+    if created_at is None:
+        return None
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    return created_at.astimezone(KST).date()
+
+
+def arrival_date(ordered_on: date | None, lead_time: int | None) -> date | None:
+    """입고 예정일 = 발주일 + 리드타임(일). 둘 중 하나라도 없으면 None (리드타임 0 은 당일)."""
+    if ordered_on is None or lead_time is None:
+        return None
+    return ordered_on + timedelta(days=lead_time)
 
 
 def _total(amounts: list[int | None]) -> int | None:
@@ -100,6 +125,17 @@ def draft_item_view(item: OrderDraftItem, products: dict[int, dict]) -> dict:
     }
 
 
+def _draft_model(items: list[dict]) -> dict:
+    """초안 단위 예측 모델 (#119). 품목 explanation.model 이 모두 같으면 그 값, 섞였거나 없으면 null."""
+    models = set()
+    for item in items:
+        model = (item["explanation"] or {}).get("model")
+        if isinstance(model, dict):
+            models.add((model.get("name"), model.get("version"), model.get("algorithm")))
+    name, version, algorithm = next(iter(models)) if len(models) == 1 else (None, None, None)
+    return {"model_name": name, "model_version": version, "algorithm": algorithm}
+
+
 def draft_view(draft: OrderDraft, products: dict[int, dict]) -> dict:
     items = [draft_item_view(i, products) for i in sorted(draft.items, key=lambda i: i.id)]
     return {
@@ -109,6 +145,7 @@ def draft_view(draft: OrderDraft, products: dict[int, dict]) -> dict:
         "created_at": draft.created_at,
         "item_count": len(items),
         "total_amount": _total([i["amount"] for i in items]),
+        **_draft_model(items),
         "items": items,
     }
 
@@ -118,6 +155,7 @@ def order_view(order: Order, products: dict[int, dict]) -> dict:
     # 저장된 거래처가 있으면 품목 행의 거래처도 같은 값으로 맞춘다 (한 발주 = 한 거래처).
     # 저장값이 없는 발주(#65 이전, 거래처가 섞여 있던 발주)는 품목별로 품목의 지금 거래처를 보여준다.
     has_snapshot = order.supplier_id is not None or order.supplier_name is not None
+    ordered_on = order_date_kst(order.created_at)
     items = []
     for i in sorted(order.items, key=lambda i: i.id):
         row = {
@@ -126,6 +164,7 @@ def order_view(order: Order, products: dict[int, dict]) -> dict:
             "product_id": i.product_id,
             "quantity": i.quantity,
             **_product_fields(i.product_id, i.quantity, products),
+            "expected_arrival_date": arrival_date(ordered_on, products.get(i.product_id, {}).get("lead_time")),
         }
         if has_snapshot:
             row["supplier_id"] = order.supplier_id
@@ -141,6 +180,9 @@ def order_view(order: Order, products: dict[int, dict]) -> dict:
         "supplier_name": order.supplier_name,
         "item_count": len(items),
         "total_amount": _total([i["amount"] for i in items]),
+        "expected_arrival_date": max(
+            (i["expected_arrival_date"] for i in items if i["expected_arrival_date"] is not None), default=None
+        ),
         "items": items,
     }
 

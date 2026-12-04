@@ -40,7 +40,8 @@ class ForecastService:
             db.add(version)
         version.algorithm = data.algorithm
         if data.metrics is not None:
-            version.metrics = data.metrics
+            # 보낸 키만 저장 (날짜는 문자열, 기간 키는 from/to)
+            version.metrics = data.metrics.model_dump(mode="json", by_alias=True, exclude_unset=True)
         if data.trained_at is not None:
             version.trained_at = data.trained_at
         db.flush()
@@ -148,6 +149,7 @@ class ForecastService:
         date_from: date | None = None,
         date_to: date | None = None,
         menu_id: int | None = None,
+        model_name: str | None = None,
     ) -> list[dict]:
         date_from = date_from or today_kst()
         date_to = date_to or date_from + timedelta(days=DEFAULT_RANGE_DAYS - 1)
@@ -172,6 +174,8 @@ class ForecastService:
         )
         if menu_id is not None:
             query = query.filter(Forecast.menu_id == menu_id)
+        if model_name:
+            query = query.filter(ModelVersion.name == model_name)
 
         rows = query.order_by(Forecast.target_date, Forecast.menu_id, Forecast.model_version_id).all()
         return [
@@ -191,3 +195,11 @@ class ForecastService:
             }
             for f, menu_name, model_name, model_version in rows
         ]
+
+    @staticmethod
+    def list_model_versions(db: Session, name: str | None = None) -> list[ModelVersion]:
+        """모델 버전 목록 (#107, 예측 성능 화면). 전역 테이블이라 매장 필터 없음. 최신순."""
+        query = db.query(ModelVersion)
+        if name:
+            query = query.filter(ModelVersion.name == name)
+        return query.order_by(ModelVersion.created_at.desc(), ModelVersion.id.desc()).all()

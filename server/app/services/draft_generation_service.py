@@ -9,6 +9,8 @@
 
 입력
 - forecasts: 활성 모델 버전(model_versions.is_active)의 결과만
+  - 설정 DRAFT_MODEL_NAME 모델의 예측이 이 매장·기간에 있으면 그 모델 예측만 쓴다 (#117)
+  - 없으면 활성 버전 전체에서 같은 메뉴·날짜는 모델 버전 id 가 큰 것을 쓴다
 - menus / menu_recipes: 판매 중인 메뉴, 삭제 안 된 품목만
 - inventory: 현재 재고
 - 입고 예정: ORDERED 발주의 order_items 수량 합 (부분 입고는 MVP 제외)
@@ -30,6 +32,7 @@ from decimal import ROUND_CEILING, Decimal
 from sqlalchemy import func
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.config import settings
 from app.models.enums import PRODUCT_UNIT_LABELS, DraftItemLogChangeType, ProductUnit
 from app.models.forecast import Forecast, ModelVersion
 from app.models.inventory import Inventory
@@ -64,17 +67,27 @@ def _period_days(product: Product) -> int:
     return max(1, (product.lead_time or 0) + (product.order_cycle_days or 1))
 
 
+def _model_info(models: set[tuple[str, str, str]]) -> dict | None:
+    """품목 계산에 쓴 예측 모델 (#119). 모델이 1개면 {name, version, algorithm}, 없거나 섞였으면 None."""
+    if len(models) != 1:
+        return None
+    name, version, algorithm = next(iter(models))
+    return {"name": name, "version": version, "algorithm": algorithm}
+
+
 class DraftGenerationService:
     @staticmethod
     def _load_forecasts(db: Session, store_id: int, menu_ids: list[int], start: date, end: date) -> dict:
-        """{menu_id: {target_date: (predicted_qty, is_cold_start)}} — 활성 모델 버전만.
+        """{menu_id: {target_date: (predicted_qty, is_cold_start, 모델)}} — 활성 모델 버전만.
 
-        활성 버전이 여러 개(모델 종류별)라 같은 메뉴·날짜가 겹치면 모델 버전 id 가 큰 것을 쓴다.
+        DRAFT_MODEL_NAME 모델의 예측이 있으면 그것만 쓴다 (#117).
+        없으면 활성 버전 전체에서, 같은 메뉴·날짜가 겹치면 모델 버전 id 가 큰 것을 쓴다.
+        모델 = (name, version, algorithm). 초안에 실제로 쓴 모델을 남기는 데 쓴다 (#119).
         """
         if not menu_ids:
             return {}
-        rows = (
-            db.query(Forecast)
+        query = (
+            db.query(Forecast, ModelVersion.name, ModelVersion.version, ModelVersion.algorithm)
             .join(ModelVersion, Forecast.model_version_id == ModelVersion.id)
             .filter(
                 Forecast.store_id == store_id,
@@ -84,11 +97,13 @@ class DraftGenerationService:
                 ModelVersion.is_active.is_(True),
             )
             .order_by(Forecast.model_version_id)
-            .all()
         )
-        result: dict[int, dict[date, tuple[Decimal, bool]]] = defaultdict(dict)
-        for row in rows:  # model_version_id 오름차순이라 뒤에 온 값이 덮어씀
-            result[row.menu_id][row.target_date] = (Decimal(row.predicted_qty), bool(row.is_cold_start))
+        rows = query.filter(ModelVersion.name == settings.DRAFT_MODEL_NAME).all() or query.all()
+        result: dict[int, dict[date, tuple[Decimal, bool, tuple[str, str, str]]]] = defaultdict(dict)
+        for row, name, version, algorithm in rows:  # model_version_id 오름차순이라 뒤에 온 값이 덮어씀
+            result[row.menu_id][row.target_date] = (
+                Decimal(row.predicted_qty), bool(row.is_cold_start), (name, version, algorithm)
+            )
         return result
 
     @staticmethod
@@ -116,6 +131,7 @@ class DraftGenerationService:
         demand: dict[int, Decimal] = defaultdict(Decimal)
         contributions: dict[int, list[tuple[str, Decimal, Decimal]]] = defaultdict(list)  # (메뉴명, 예측 판매량, 재료량)
         cold_start: set[int] = set()
+        used_models: dict[int, set[tuple[str, str, str]]] = defaultdict(set)  # 품목별 실제로 쓴 모델 (#119)
         for menu in menus:
             menu_forecast = forecasts.get(menu.id)
             if not menu_forecast:
@@ -125,15 +141,16 @@ class DraftGenerationService:
                 if product is None:  # 삭제된 품목
                     continue
                 last_day = today + timedelta(days=_period_days(product) - 1)
-                in_period = [(qty, cold) for day, (qty, cold) in menu_forecast.items() if day <= last_day]
+                in_period = [(qty, cold, model) for day, (qty, cold, model) in menu_forecast.items() if day <= last_day]
                 if not in_period:
                     continue
-                menu_qty = sum((qty for qty, _ in in_period), Decimal("0"))
+                menu_qty = sum((qty for qty, _, _ in in_period), Decimal("0"))
                 amount = menu_qty * Decimal(recipe.quantity)
                 demand[product.id] += amount
                 contributions[product.id].append((menu.name, menu_qty, amount))
-                if any(cold for _, cold in in_period):
+                if any(cold for _, cold, _ in in_period):
                     cold_start.add(product.id)
+                used_models[product.id].update(model for _, _, model in in_period)
 
         # 3. 현재 재고 · 입고 예정
         current = {
@@ -195,7 +212,11 @@ class DraftGenerationService:
                 "current_stock": stock,
                 "incoming_qty": coming,
                 "safety_stock": safety,
-                "explanation": {"factors": factors, "cold_start": pid in cold_start},
+                "explanation": {
+                    "factors": factors,
+                    "cold_start": pid in cold_start,
+                    "model": _model_info(used_models.get(pid, set())),
+                },
             })
         return items, skipped_menus
 

@@ -7,7 +7,7 @@
  * 서버 경로: server/app/api/v1/ (client.ts가 /api/v1 붙임)
  */
 import type {
-  DashboardSummary, DraftDetail, DraftItem, DraftStatus, DraftSummary, InventoryChange, InventoryItem, Item, ItemInput,
+  DashboardSummary, DraftDetail, DraftGenerateResult, DraftItem, DraftStatus, DraftSummary, InventoryChange, InventoryItem, Item, ItemInput,
   Menu, MenuInput, OrderDetail, OrderStatus, OrderSummary, SalesUploadResult, Store, StoreInput, Supplier, SupplierInput, User,
 } from '../types';
 import { BUSINESS_TYPE } from '../constants';
@@ -475,7 +475,31 @@ async function fetchDraft(id: number): Promise<DraftDetail> {
   return { ...toDraftSummary(draft), items };
 }
 
+/** POST /order-drafts/generate 응답 (#65, #78) */
+type DraftGenerateResponse = {
+  message: string;
+  created: boolean;
+  draft: DraftResponse | null;
+  skippedMenus?: { menuId: number; menuName: string }[];
+  resetItemIds?: number[];
+};
+
 export const draftsApi = {
+  /**
+   * AI 초안 새로 만들기 (#93). body 없이 보냄
+   * 오늘 대기(PENDING) 초안이 있으면 서버가 새로 안 만들고 갱신함 (추천이 바뀐 품목은 고친 수량 초기화, #78)
+   */
+  async generate(): Promise<DraftGenerateResult> {
+    if (USE_MOCK) return mockResponse(() => draftsMock.generate(mockScenario() === 'empty'));
+    const result = await request<DraftGenerateResponse>('/order-drafts/generate', { method: 'POST' });
+    return {
+      message: result.message,
+      created: result.created,
+      draftId: result.draft?.id ?? null,
+      skippedMenus: (result.skippedMenus ?? []).map((menu) => menu.menuName),
+      resetCount: result.resetItemIds?.length ?? 0,
+    };
+  },
   list: async (): Promise<DraftSummary[]> =>
     USE_MOCK ? mockResponse(() => mockList(draftsMock.list())) : (await request<DraftResponse[]>('/order-drafts/')).map(toDraftSummary),
   get: (id: number): Promise<DraftDetail> =>
@@ -505,8 +529,15 @@ export const draftsApi = {
 
 /* ---------- 발주 · 입고 ---------- */
 
-type OrderItemResponse = { id: number; productId: number; quantity: number; productName?: string | null; unit?: string | null; supplierName?: string | null; unitPrice?: number | null };
-type OrderResponse = { id: number; status: string; createdAt: string; itemCount?: number; totalAmount?: number | null; items?: OrderItemResponse[] };
+type OrderItemResponse = {
+  id: number; productId: number; quantity: number; productName?: string | null; unit?: string | null; supplierName?: string | null; unitPrice?: number | null;
+  expectedArrivalDate?: string | null; // 품목별 입고 예정일 (#95)
+};
+type OrderResponse = {
+  id: number; status: string; createdAt: string; itemCount?: number; totalAmount?: number | null; items?: OrderItemResponse[];
+  // 입고 예정일 (#95): 서버가 발주일 + 리드타임으로 계산, 품목이 여러 개면 가장 늦은 품목 기준. null이면 "-"
+  expectedArrivalDate?: string | null;
+};
 
 /** 서버 DELIVERED → 입고 완료, 나머지(ORDERED 등)는 발주됨 */
 const toOrderStatus = (status: string): OrderStatus => (status.toUpperCase() === 'DELIVERED' ? 'received' : 'ordered');
@@ -524,7 +555,7 @@ const toOrderSummary = (order: OrderResponse): OrderSummary => ({
   itemCount: order.itemCount ?? order.items?.length ?? null,
   amount: order.totalAmount ?? null,
   status: toOrderStatus(order.status),
-  expectedDate: null, // 서버에 입고 예정일 없음
+  expectedDate: order.expectedArrivalDate ? order.expectedArrivalDate.slice(0, 10) : null,
 });
 
 async function fetchOrder(id: number): Promise<OrderDetail> {
@@ -540,6 +571,7 @@ async function fetchOrder(id: number): Promise<OrderDetail> {
       received: summary.status === 'received' ? ordered : 0,
       unit: labels.unitLabel(line.unit),
       price: line.unitPrice ?? null,
+      expectedDate: line.expectedArrivalDate ? line.expectedArrivalDate.slice(0, 10) : null,
     };
   });
   return { ...summary, itemCount: items.length, items };

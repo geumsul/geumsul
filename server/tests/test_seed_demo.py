@@ -1,5 +1,6 @@
 """데모 데이터 시드 스크립트 (#74)."""
 from collections import defaultdict
+from datetime import date
 
 import pytest
 
@@ -30,6 +31,9 @@ from tests.utils import DEFAULT_PASSWORD, auth_headers, owner_with_store
 
 EMAIL = "demo@orderfit.com"  # .test 같은 예약 도메인은 EmailStr 이 거부함
 PASSWORD = "demo-pass-1234"
+# 패턴 검사용 고정 기준일 (#110). today_kst() 를 쓰면 실행 날짜마다 데이터가 달라져 결과가 바뀐다.
+# 시드(RANDOM_SEED)는 seed_demo 에 고정돼 있으므로 날짜까지 고정하면 매번 같은 데이터가 나온다.
+FIXED_TODAY = date(2026, 12, 1)
 
 
 @pytest.fixture()
@@ -105,7 +109,7 @@ def test_seed_sales_follow_weekday_patterns(client, db):
     assert sum(per_day.values()) == sum(qty for _, _, qty in build_sales(today))
 
     # 음료는 평일↑(오피스 상권), 홀케이크·디저트는 주말↑
-    rows = build_sales(today)
+    rows = build_sales(FIXED_TODAY)
     assert _per_weekday_avg(rows, "에스프레소 음료", weekend=False) > _per_weekday_avg(rows, "에스프레소 음료", weekend=True)
     assert _per_weekday_avg(rows, "홀케이크", weekend=True) > _per_weekday_avg(rows, "홀케이크", weekend=False)
     assert _per_weekday_avg(rows, "마카롱", weekend=True) > _per_weekday_avg(rows, "마카롱", weekend=False)
@@ -116,8 +120,11 @@ def test_seed_sales_follow_weekday_patterns(client, db):
 
 def test_hourly_sales_show_time_patterns():
     """빵은 아침, 샌드위치는 점심, 디저트는 오후, 홀케이크는 저녁에 가장 많이 팔린다."""
+    rows = build_hourly_sales(FIXED_TODAY)
+    assert rows == build_hourly_sales(FIXED_TODAY)  # 시드 고정: 같은 날짜면 같은 데이터
+
     per_hour: dict[str, dict[int, int]] = defaultdict(lambda: defaultdict(int))
-    for _, hour, name, qty in build_hourly_sales(today_kst()):
+    for _, hour, name, qty in rows:
         per_hour[name][hour] += qty
     peak = {name: max(hours, key=hours.get) for name, hours in per_hour.items()}
     assert 8 <= peak["브레드"] <= 10

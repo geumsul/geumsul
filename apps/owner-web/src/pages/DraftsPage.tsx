@@ -1,11 +1,12 @@
 import { Fragment, useState } from 'react';
 import { draftsApi, suppliersApi } from '../api';
-import type { DraftDetail, DraftItem, DraftStatus, Supplier } from '../types';
+import type { DraftDetail, DraftGenerateResult, DraftItem, DraftStatus, Supplier } from '../types';
 import { useAsync } from '../hooks/useAsync';
-import { formatDate, formatDayOfMonth, formatRelative, formatWeekday, formatWon } from '../utils/format';
+import { formatDate, formatDayOfMonth, formatRelative, formatWeekday, formatWon, localDateString } from '../utils/format';
 
 /** 입고 예정일. 서버에 아직 없으면 생성일로 보여줌 */
-const dateOf = (draft: { targetDate: string | null; createdAt: string }) => draft.targetDate ?? draft.createdAt.slice(0, 10);
+// created_at 은 UTC라 한국 날짜로 바꿈 (앞 10글자만 자르면 오전 9시 전 초안이 전날로 보임)
+const dateOf = (draft: { targetDate: string | null; createdAt: string }) => draft.targetDate ?? localDateString(draft.createdAt);
 /** 수량 표시. 서버에 없는 값은 "-" */
 const qty = (value: number | null, unit: string) => (value === null ? '-' : `${value.toLocaleString()} ${unit}`);
 import { Icon } from '../components/Icon';
@@ -33,7 +34,24 @@ function SupplierPicker({ item, suppliers, disabled, onPick, onAddNew }: { item:
 }
 
 /** 발주 초안 상세. 행 누르면 AI 근거 펼쳐짐, '대기'일 때만 수정 가능 */
-function DraftDetailView({ draftId, onBack, onChanged }: { draftId: number; onBack: () => void; onChanged: () => void }) {
+/** 방금 만들거나 갱신한 초안이면 위에 결과 안내 (#93) */
+function GeneratedNotice({ result, onClose }: { result: DraftGenerateResult; onClose: () => void }) {
+  return (
+    <div className="draft-generated-notice" role="status">
+      <Icon name="sparkle" size={19} />
+      <div>
+        <strong>{result.created ? 'AI가 새 발주 초안을 만들었어요' : '오늘 대기 중인 초안을 새 예측으로 갱신했어요'}</strong>
+        {/* 서버 message는 제목이랑 겹쳐서 여기선 안 씀 (초안이 안 만들어졌을 때만 목록에 그대로 보여줌) */}
+        {result.resetCount > 0 && <p>이번 갱신에서 추천이 바뀌어 고친 수량을 초기화한 품목이 {result.resetCount}개 있어요. 아래 표시된 품목을 확인해주세요.</p>}
+        {result.skippedMenus.length > 0 && <p className="skipped-menus">예측이 없어 계산에서 빠진 메뉴: {result.skippedMenus.join(', ')}</p>}
+      </div>
+      <button type="button" onClick={onClose} aria-label="안내 닫기"><Icon name="close" size={15} /></button>
+    </div>
+  );
+}
+
+function DraftDetailView({ draftId, generated, onBack, onChanged }: { draftId: number; generated?: DraftGenerateResult | null; onBack: () => void; onChanged: () => void }) {
+  const [generatedNotice, setGeneratedNotice] = useState(generated ?? null);
   const draft = useAsync(() => draftsApi.get(draftId), [draftId]);
   // 거래처 미지정 품목에 바로 지정할 때 쓰는 거래처 목록
   const suppliers = useAsync(() => suppliersApi.list(), []);
@@ -134,6 +152,7 @@ function DraftDetailView({ draftId, onBack, onChanged }: { draftId: number; onBa
               <div><h1>{formatDate(dateOf(current))} 발주 초안</h1><p>{current.targetDate ? `${formatWeekday(current.targetDate)} 입고 예정 · ` : ''}AI가 {formatRelative(current.createdAt)}에 생성했어요.</p></div>
               <DraftStatusBadge status={current.status} />
             </div>
+            {generatedNotice && <GeneratedNotice result={generatedNotice} onClose={() => setGeneratedNotice(null)} />}
             <div className="draft-ai-notice"><span><Icon name="sparkle" size={20} /></span><div><strong>예상 수요를 분석한 발주 초안이에요</strong><p>판매 추세, 요일, 날씨와 현재 재고를 함께 분석했습니다. 최종 수량을 확인하고 승인해주세요.</p></div></div>
             {resetItems.length > 0 && (
               <div className="draft-reset-notice" role="status">
@@ -236,14 +255,75 @@ export function DraftsPage({ onChanged }: { onChanged?: () => void }) {
   const drafts = useAsync(async () => (await draftsApi.list()).filter((draft) => draft.status !== 'expired'), []);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
+  // AI 초안 새로 만들기 (#93)
+  const [confirming, setConfirming] = useState(false); // 대기 초안이 있을 때 갱신 확인 창
+  const [generating, setGenerating] = useState(false);
+  const [generated, setGenerated] = useState<DraftGenerateResult | null>(null); // 상세로 넘겨서 결과 안내
+  const [generateNotice, setGenerateNotice] = useState<{ tone: 'info' | 'error'; text: string } | null>(null); // 목록에 띄우는 안내
 
-  if (selectedId !== null) return <DraftDetailView draftId={selectedId} onBack={() => setSelectedId(null)} onChanged={() => { drafts.reload(); onChanged?.(); }} />;
+  const hasPending = (drafts.data ?? []).some((draft) => draft.status === 'pending');
+
+  const generate = async () => {
+    setConfirming(false);
+    setGenerating(true);
+    setGenerateNotice(null);
+    try {
+      const result = await draftsApi.generate();
+      drafts.reload();
+      onChanged?.(); // 사이드바 대기 배지
+      if (result.draftId !== null) {
+        setGenerated(result);
+        setSelectedId(result.draftId); // 만든(갱신한) 초안 상세로 이동
+      } else {
+        // 부족한 재료가 없어서 만들 초안이 없음 → 서버 메시지 그대로
+        setGenerateNotice({ tone: 'info', text: result.message + (result.skippedMenus.length ? ` (예측이 없어 빠진 메뉴: ${result.skippedMenus.join(', ')})` : '') });
+      }
+    } catch (reason) {
+      setGenerateNotice({ tone: 'error', text: reason instanceof Error ? reason.message : '초안을 만들지 못했어요.' });
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  if (selectedId !== null) {
+    return <DraftDetailView key={selectedId} draftId={selectedId} generated={generated}
+      onBack={() => { setSelectedId(null); setGenerated(null); }} onChanged={() => { drafts.reload(); onChanged?.(); }} />;
+  }
+
+  const generateButton = (
+    <button className="add-item-button" disabled={generating || drafts.loading} onClick={() => (hasPending ? setConfirming(true) : void generate())}>
+      <Icon name="sparkle" size={18} /> {generating ? 'AI가 초안을 만드는 중...' : 'AI 초안 새로 만들기'}
+    </button>
+  );
 
   return (
     <div className="content drafts-page">
-      <PageHeading title="발주 초안" description="AI가 매일 준비한 발주 수량을 확인하고 승인하세요." />
+      <PageHeading title="발주 초안" description="AI가 매일 준비한 발주 수량을 확인하고 승인하세요." action={generateButton} />
+      {generateNotice && (
+        <div className={`draft-generate-result ${generateNotice.tone}`} role={generateNotice.tone === 'error' ? 'alert' : 'status'}>
+          <Icon name={generateNotice.tone === 'error' ? 'alert' : 'check'} size={18} /><span>{generateNotice.text}</span>
+          <button type="button" onClick={() => setGenerateNotice(null)} aria-label="안내 닫기"><Icon name="close" size={15} /></button>
+        </div>
+      )}
+      {confirming && (
+        <div className="inventory-modal-layer" role="presentation">
+          <button type="button" className="inventory-modal-backdrop" aria-label="닫기" onClick={() => setConfirming(false)} />
+          <section className="inventory-modal" role="alertdialog" aria-modal="true" aria-labelledby="generate-confirm-title">
+            <div className="inventory-modal-header">
+              <div className="modal-icon"><Icon name="refresh" size={22} /></div>
+              <div><h2 id="generate-confirm-title">대기 중인 초안을 갱신할까요?</h2><p>오늘 대기 중인 초안이 있어서 새로 만들지 않고 새 예측으로 갱신해요.</p></div>
+              <button type="button" aria-label="닫기" onClick={() => setConfirming(false)}><Icon name="close" size={20} /></button>
+            </div>
+            <div className="supplier-delete-body">
+              <div className="stock-preview"><span>추천 수량이 그대로인 품목은 고친 수량이 그대로 남아요.<br />추천이 바뀐 품목은 <b>고친 수량이 초기화</b>돼요. 상세에서 이전 값으로 되돌릴 수 있어요.</span></div>
+              <div className="inventory-modal-actions"><button type="button" onClick={() => setConfirming(false)}>취소</button><button type="button" className="generate-submit" onClick={() => void generate()}>새 예측으로 갱신하기</button></div>
+            </div>
+          </section>
+        </div>
+      )}
       <AsyncView state={drafts} isEmpty={(list) => list.length === 0}
-        empty={<EmptyState icon="draft" title="아직 만들어진 발주 초안이 없어요" description="판매 데이터가 쌓이면 AI가 매일 새벽 초안을 만들어줘요." />}>
+        empty={<EmptyState icon="draft" title="아직 만들어진 발주 초안이 없어요" description="AI 초안 새로 만들기를 누르면 판매 예측과 재고로 발주 초안을 만들어줘요."
+          action={<button type="button" disabled={generating} onClick={() => void generate()}><Icon name="sparkle" size={16} /> {generating ? '만드는 중...' : 'AI 초안 새로 만들기'}</button>} />}>
         {(list) => {
           const countOf = (status: DraftStatus) => list.filter((draft) => draft.status === status).length;
           const visible = filter === 'all' ? list : list.filter((draft) => draft.status === filter);
