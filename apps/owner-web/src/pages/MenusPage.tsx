@@ -9,15 +9,38 @@ import { AsyncView, EmptyState, ErrorState, LoadingState } from '../components/S
 
 const priceText = (price: number | null) => (price === null ? '-' : `${price.toLocaleString()}원`);
 
+/**
+ * 분류 탭 (#102): 고정값 대신 불러온 메뉴의 category 로 만듦
+ * ALL = 전체, UNCATEGORIZED = 분류가 빈 메뉴 모음 (실제 분류 이름과 안 겹치게 따로 키를 둠)
+ */
+const ALL = '__all';
+const UNCATEGORIZED = '__none';
+const MENU_CATEGORY_MAX = 50; // 서버 분류 최대 길이
+
+/** 메뉴들의 분류 (처음 나온 순서, 중복 제거, 빈 값 제외) */
+const categoriesOf = (list: Menu[]) => [...new Set(list.map((menu) => menu.category.trim()).filter(Boolean))];
+/** 메뉴가 그 탭에 들어가는지 */
+const inTab = (menu: Menu, tab: string) => tab === ALL || (tab === UNCATEGORIZED ? !menu.category.trim() : menu.category.trim() === tab);
+/** 메뉴가 들어갈 탭 키 */
+const tabOf = (menu: Menu) => menu.category.trim() || UNCATEGORIZED;
+
 type RecipeRow = { key: number; itemId: number | ''; quantity: string };
 
 let rowKey = 0; // 레시피 줄 구분용 key
 const newRow = (itemId: number | '' = '', quantity = ''): RecipeRow => ({ key: ++rowKey, itemId, quantity });
 
 /** 메뉴 추가·수정 폼. menu 없으면 새로 추가 */
-function MenuEditor({ menu, items, onCancel, onSaved }: { menu: Menu | null; items: Item[]; onCancel: () => void; onSaved: (menu: Menu) => void }) {
+function MenuEditor({ menu, items, categories, defaultCategory, onCancel, onSaved }: {
+  menu: Menu | null;
+  items: Item[];
+  categories: string[]; // 분류 자동완성 제안 (기존 분류, 메뉴가 없으면 기본 제안값)
+  defaultCategory: string; // 새 메뉴일 때 미리 채울 분류 (지금 보고 있는 탭)
+  onCancel: () => void;
+  onSaved: (menu: Menu) => void;
+}) {
   const [name, setName] = useState(menu?.name ?? '');
-  const [category, setCategory] = useState(menu?.category || MENU_CATEGORIES[0]);
+  // 분류는 자유 입력 (서버 #57). 비우면 미분류. 예전처럼 빈 분류를 '커피'로 바꿔 저장하지 않음
+  const [category, setCategory] = useState(menu ? menu.category : defaultCategory);
   const [price, setPrice] = useState(menu?.price != null ? String(menu.price) : '');
   const [rows, setRows] = useState<RecipeRow[]>(() => (menu?.recipe.length ? menu.recipe.map((line) => newRow(line.itemId, String(line.quantity))) : [newRow()]));
   const [saving, setSaving] = useState(false);
@@ -35,7 +58,7 @@ function MenuEditor({ menu, items, onCancel, onSaved }: { menu: Menu | null; ite
     if (filled.some((row) => !(Number(row.quantity) > 0))) return setError('재료 사용량은 0보다 커야 해요.');
     const input: MenuInput = {
       name: name.trim(),
-      category,
+      category: category.trim(),
       price: price === '' ? null : Number(price), // 비워두면 가격 없음
       recipe: filled.map((row) => ({ itemId: Number(row.itemId), quantity: Number(row.quantity) })),
     };
@@ -55,7 +78,11 @@ function MenuEditor({ menu, items, onCancel, onSaved }: { menu: Menu | null; ite
       <div className="menu-editor-body">
         <div className="menu-editor-row">
           <label className="panel-field"><span>메뉴명 <em>필수</em></span><input value={name} onChange={(event) => setName(event.target.value)} placeholder="예: 바닐라라떼" required autoFocus /></label>
-          <label className="panel-field"><span>분류 <em>필수</em></span><select value={category} onChange={(event) => setCategory(event.target.value)}>{MENU_CATEGORIES.map((value) => <option key={value}>{value}</option>)}</select></label>
+          {/* 기존 분류에서 고르거나 새 분류를 직접 입력 (datalist). 비우면 미분류 */}
+          <label className="panel-field"><span>분류 <em>선택</em></span>
+            <input value={category} onChange={(event) => setCategory(event.target.value)} list="menu-category-options" maxLength={MENU_CATEGORY_MAX} placeholder="예: 음료 (비우면 미분류)" autoComplete="off" />
+            <datalist id="menu-category-options">{categories.map((value) => <option key={value} value={value} />)}</datalist>
+          </label>
           <label className="panel-field"><span>판매가 <em>선택</em></span><div className="input-unit"><input type="number" min="0" step="100" value={price} onChange={(event) => setPrice(event.target.value)} placeholder="5000" /><small>원</small></div></label>
         </div>
         <div className="recipe-editor">
@@ -127,18 +154,25 @@ export function MenusPage() {
   const items = useAsync(() => itemsApi.list(), []);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [mode, setMode] = useState<'view' | 'edit' | 'new'>('view');
-  const [category, setCategory] = useState('전체');
+  const [tab, setTab] = useState(ALL);
 
   const saved = (menu: Menu) => {
     menus.setData((list) => (list.some((entry) => entry.id === menu.id) ? list.map((entry) => (entry.id === menu.id ? menu : entry)) : [...list, menu]));
     setSelectedId(menu.id);
     setMode('view');
+    // 다른 분류 탭을 보고 있었으면 저장한 메뉴의 분류 탭으로 옮김 (새 분류면 탭이 바로 생김)
+    if (tab !== ALL && !inTab(menu, tab)) setTab(tabOf(menu));
   };
+
+  // 지금 메뉴들의 분류 (탭·분류 입력 제안에 씀). 메뉴가 없으면 기본 제안값
+  const knownCategories = categoriesOf(menus.data ?? []);
+  const suggestions = knownCategories.length ? knownCategories : MENU_CATEGORIES;
 
   // 재료 목록 못 불러오면 편집 폼 못 띄움
   const editor = (menu: Menu | null) => items.error ? <section className="menu-detail-card"><ErrorState error={items.error} onRetry={items.reload} /></section>
     : !items.loaded ? <section className="menu-detail-card"><LoadingState /></section>
-    : <MenuEditor key={menu?.id ?? 'new'} menu={menu} items={items.data ?? []} onCancel={() => setMode('view')} onSaved={saved} />;
+    : <MenuEditor key={menu?.id ?? 'new'} menu={menu} items={items.data ?? []} categories={suggestions}
+        defaultCategory={tab !== ALL && tab !== UNCATEGORIZED ? tab : ''} onCancel={() => setMode('view')} onSaved={saved} />;
 
   return (
     <div className="content menus-page">
@@ -148,14 +182,20 @@ export function MenusPage() {
         empty={<section className="item-list-card"><EmptyState icon="coffee" title="등록된 메뉴가 없어요" description="메뉴와 레시피를 등록하면 판매 데이터로 재료 사용량을 계산할 수 있어요."
           action={<button type="button" onClick={() => setMode('new')}><Icon name="plus" size={16} /> 첫 메뉴 추가하기</button>} /></section>}>
         {(list) => {
-          const categories = ['전체', ...MENU_CATEGORIES];
-          const visible = category === '전체' ? list : list.filter((menu) => menu.category === category);
-          const selected = list.find((menu) => menu.id === selectedId) ?? visible[0] ?? null;
+          const hasUncategorized = list.some((menu) => !menu.category.trim());
+          const tabs = [ALL, ...categoriesOf(list), ...(hasUncategorized ? [UNCATEGORIZED] : [])];
+          // 고르던 분류가 사라지면(마지막 메뉴 삭제·분류 변경) 전체로
+          const activeTab = tabs.includes(tab) ? tab : ALL;
+          const labelOf = (value: string) => (value === ALL ? '전체' : value === UNCATEGORIZED ? '미분류' : value);
+          const visible = list.filter((menu) => inTab(menu, activeTab));
+          // 상세는 지금 탭 안에서 고름 (탭을 바꾸면 그 탭 첫 메뉴)
+          const selected = visible.find((menu) => menu.id === selectedId) ?? visible[0] ?? null;
           return (
             <div className="menus-layout">
               <section className="menu-list-card">
-                <div className="menu-tabs">{categories.map((value) => (
-                  <button key={value} className={category === value ? 'active' : ''} onClick={() => setCategory(value)}>{value}<span>{value === '전체' ? list.length : list.filter((menu) => menu.category === value).length}</span></button>
+                {/* 분류가 많으면 다음 줄로 넘김 (index.css는 #95와 겹쳐서 여기서만 지정) */}
+                <div className="menu-tabs" style={{ flexWrap: 'wrap' }}>{tabs.map((value) => (
+                  <button key={value} style={{ whiteSpace: 'nowrap' }} className={activeTab === value ? 'active' : ''} onClick={() => setTab(value)}>{labelOf(value)}<span>{list.filter((menu) => inTab(menu, value)).length}</span></button>
                 ))}</div>
                 {visible.length === 0 ? <EmptyState icon="coffee" title="이 분류엔 메뉴가 없어요" /> : (
                   <ul className="menu-list">{visible.map((menu) => (
