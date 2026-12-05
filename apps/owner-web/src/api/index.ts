@@ -8,7 +8,7 @@
  */
 import type {
   DashboardSummary, DraftDetail, DraftGenerateResult, DraftItem, DraftStatus, DraftSummary, InventoryChange, InventoryItem, Item, ItemInput,
-  Menu, MenuInput, OrderDetail, OrderStatus, OrderSummary, SalesUploadResult, Store, StoreInput, Supplier, SupplierInput, User,
+  Menu, MenuInput, ModelVersion, OrderDetail, OrderStatus, OrderSummary, SalesUploadResult, Store, StoreInput, Supplier, SupplierInput, User,
 } from '../types';
 import { BUSINESS_TYPE } from '../constants';
 import { ApiError, USE_MOCK, mockList, mockResponse, mockScenario, request, tokenStorage } from './client';
@@ -21,6 +21,7 @@ import { salesMock, SALES_CSV_TEMPLATE } from '../mocks/sales';
 import { draftsMock } from '../mocks/drafts';
 import { ordersMock } from '../mocks/orders';
 import { dashboardMock } from '../mocks/dashboard';
+import { modelVersionsMock } from '../mocks/modelVersions';
 
 export { ApiError, USE_MOCK, tokenStorage, mockScenario };
 export type { MockScenario } from './client';
@@ -644,5 +645,19 @@ export const alertsApi = {
     if (typeof data === 'number') return data;
     const value = data && typeof data === 'object' ? Object.values(data).find((entry) => typeof entry === 'number') : undefined;
     return typeof value === 'number' ? value : 0;
+  },
+};
+
+/* ---------- 예측 성능 (#108) ---------- */
+
+export const modelVersionsApi = {
+  /**
+   * 모델 버전 목록 (최신순, 없으면 []). 같은 이름의 옛 버전도 같이 옴 → 화면에서 isActive만 씀
+   * name 주면 그 모델만 (?name=menu_demand_lgbm_global)
+   */
+  list: async (name?: string): Promise<ModelVersion[]> => {
+    if (USE_MOCK) return mockResponse(() => mockList(modelVersionsMock.list(name)));
+    const query = name ? `?name=${encodeURIComponent(name)}` : '';
+    return request<ModelVersion[]>(`/model-versions/${query}`);
   },
 };
