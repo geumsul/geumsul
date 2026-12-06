@@ -24,6 +24,7 @@ class OrderService:
           → 승인·발주가 하나도 생기지 않고 초안은 PENDING 그대로
         - 발주 순서: 거래처 id 오름차순
         - 발주에 그 시점의 거래처 id·이름을 저장한다 (#80). 조회는 저장값을 쓴다
+        - 발주 품목에 그 시점의 품목 리드타임을 저장한다 (#121). 입고 예정일은 저장값으로 계산
         """
         if db.query(Order.id).filter(Order.draft_id == draft.id).first():
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="이미 발주가 생성된 초안입니다.")
@@ -41,12 +42,13 @@ class OrderService:
             )
 
         # 품목 → (거래처, 이름). 삭제된 품목이어도 거래처 정보는 그대로 쓴다
-        product_info = {
-            pid: (sid, name)
-            for pid, sid, name in db.query(Product.id, Product.supplier_id, Product.name)
+        rows = (
+            db.query(Product.id, Product.supplier_id, Product.name, Product.lead_time)
             .filter(Product.store_id == store_id, Product.id.in_([pid for pid, _ in lines]))
             .all()
-        }
+        )
+        product_info = {pid: (sid, name) for pid, sid, name, _ in rows}
+        lead_times = {pid: lead_time for pid, _, _, lead_time in rows}  # 발주 시점 리드타임 (#121)
         unassigned = [
             product_info.get(pid, (None, f"품목 #{pid}"))[1]
             for pid, _ in lines
@@ -81,7 +83,12 @@ class OrderService:
             db.add(order)
             db.flush()  # order.id 발급
             for product_id, qty in groups[supplier_id]:
-                db.add(OrderItem(order_id=order.id, product_id=product_id, quantity=qty))
+                db.add(OrderItem(
+                    order_id=order.id,
+                    product_id=product_id,
+                    quantity=qty,
+                    lead_time=lead_times.get(product_id),  # 발주 시점 리드타임 저장 (#121)
+                ))
             orders.append(order)
         db.flush()
         return orders

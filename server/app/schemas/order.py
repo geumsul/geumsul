@@ -25,7 +25,7 @@ class OrderItemResponse(BaseModel):
     unit_price: Optional[int] = None      # 묶음 1개 가격 (원)
     pack_size: Optional[Quantity] = None  # 묶음 1개에 든 기본 단위 수량
     amount: Optional[int] = None          # 금액 = 수량 ÷ pack_size × unit_price (단가 없으면 null)
-    # 입고 예정일 (#114) = 발주일(KST) + 품목 리드타임. 리드타임 없으면 null
+    # 입고 예정일 (#114) = 발주일(KST) + 발주 시점 리드타임(#121, 이전 발주는 품목의 현재 리드타임). 리드타임 없으면 null
     expected_arrival_date: Optional[date] = None
 
 

@@ -1,6 +1,6 @@
 # DB 스키마
 
-> 기준: `server/app/models/*` + Alembic head `c3e8a1f5d927` (2026-12-06 시점 코드)
+> 기준: `server/app/models/*` + Alembic head `d4f9b2c6e815` (2026-12-06 시점 코드)
 > 실제 DB는 PostgreSQL (로컬: Docker PostgreSQL / 테스트 서버: AWS RDS). 스키마 변경은 **Alembic으로만** 합니다.
 
 팀 DB 규칙과 다른 부분은 각 표에 **⚠️ 리팩터 예정**으로 표시하고, 맨 아래 [규칙과 다른 점](#규칙과-다른-점-리팩터-예정)에 모아 두었습니다.
@@ -260,6 +260,7 @@ orders 1 ── N order_items
 | order_id   | integer       | N    |        | FK → `orders.id` (ORM cascade로 삭제) |
 | product_id | integer       | N    |        | FK → `products.id`                    |
 | quantity   | numeric(12,3) | N    |        | 확정 발주 수량                        |
+| lead_time  | integer       | Y    |        | 발주 시점 품목 리드타임(일) 스냅샷 (#121). 입고 예정일 = 발주일 + 이 값. #121 이전 발주는 NULL → 품목의 현재 리드타임 |
 
 ## alerts — 알림
 
@@ -331,7 +332,8 @@ orders 1 ── N order_items
 | 15   | `f3a8d2c6b571` | `order_draft_item_logs.item_id` NULL 허용 + FK ON DELETE SET NULL (초안 재생성 때 수정 이력 보존, PR #76)                                                     |
 | 16   | `a1c4e7b9d382` | `orders.supplier_id`(FK → suppliers, ON DELETE SET NULL)·`supplier_name` 추가, 기존 발주 채우기 (#80)                                                          |
 | 17   | `b7d2f4a9c613` | `order_draft_items.adjusted_base_quantity`·`previous_adjusted_quantity`, `order_draft_item_logs.change_type` 추가 (재생성 시 오래된 수정값 초기화) (#78) |
-| 18   | `c3e8a1f5d927` | `order_drafts` 매장당 PENDING 1개 부분 유니크 인덱스, 기존 중복 PENDING은 최신 1개만 남기고 `EXPIRED` (#79) — **현재 head** |
+| 18   | `c3e8a1f5d927` | `order_drafts` 매장당 PENDING 1개 부분 유니크 인덱스, 기존 중복 PENDING은 최신 1개만 남기고 `EXPIRED` (#79) |
+| 19   | `d4f9b2c6e815` | `order_items.lead_time` 추가 (발주 시점 리드타임, 기존 발주는 NULL) (#121) — **현재 head** |
 
 ## 규칙과 다른 점 (리팩터 예정)
 
