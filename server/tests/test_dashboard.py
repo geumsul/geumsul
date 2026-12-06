@@ -43,12 +43,12 @@ def test_low_stock_includes_unreceived_and_sorted(client):
 def test_drafts_and_orders_counts(client):
     headers = owner_with_store(client)
     create_product(client, headers, "양파", safety_stock=0)
+    # 매장당 대기 초안은 1개라(#79) 하나씩 만들고 승인한다
     d1 = client.post("/api/v1/order-drafts/dummy", headers=headers).json()["draft_id"]
-    d2 = client.post("/api/v1/order-drafts/dummy", headers=headers).json()["draft_id"]
-    client.post("/api/v1/order-drafts/dummy", headers=headers)  # 대기 중으로 남김
-
     o1 = client.post(f"/api/v1/order-drafts/{d1}/approve", headers=headers).json()["order_id"]
+    d2 = client.post("/api/v1/order-drafts/dummy", headers=headers).json()["draft_id"]
     client.post(f"/api/v1/order-drafts/{d2}/approve", headers=headers)
+    client.post("/api/v1/order-drafts/dummy", headers=headers)  # 대기 중으로 남김
     client.post(f"/api/v1/orders/{o1}/receive", headers=headers)
 
     body = client.get(URL, headers=headers).json()

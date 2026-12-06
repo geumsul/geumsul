@@ -39,11 +39,14 @@ def test_list_and_detail_include_reason(client):
 def test_list_status_filter(client):
     headers = owner_with_store(client)
     d1, _ = setup_draft(client, headers)
-    d2 = client.post("/api/v1/order-drafts/dummy", headers=headers).json()["draft_id"]
     client.post(f"/api/v1/order-drafts/{d1}/approve", headers=headers)
+    d2 = client.post("/api/v1/order-drafts/dummy", headers=headers).json()["draft_id"]
+    d3 = client.post("/api/v1/order-drafts/dummy", headers=headers).json()["draft_id"]  # d2 는 만료 (#79)
 
     pending = client.get("/api/v1/order-drafts/?status=PENDING", headers=headers).json()
-    assert [d["id"] for d in pending] == [d2]
+    assert [d["id"] for d in pending] == [d3]
+    expired = client.get("/api/v1/order-drafts/?status=EXPIRED", headers=headers).json()
+    assert [d["id"] for d in expired] == [d2]
     assert client.get("/api/v1/order-drafts/?status=WRONG", headers=headers).status_code == 422
 
 

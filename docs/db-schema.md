@@ -1,6 +1,6 @@
 # DB 스키마
 
-> 기준: `server/app/models/*` + Alembic head `b7d2f4a9c613` (2026-12-03 시점 코드)
+> 기준: `server/app/models/*` + Alembic head `c3e8a1f5d927` (2026-12-06 시점 코드)
 > 실제 DB는 PostgreSQL (로컬: Docker PostgreSQL / 테스트 서버: AWS RDS). 스키마 변경은 **Alembic으로만** 합니다.
 
 팀 DB 규칙과 다른 부분은 각 표에 **⚠️ 리팩터 예정**으로 표시하고, 맨 아래 [규칙과 다른 점](#규칙과-다른-점-리팩터-예정)에 모아 두었습니다.
@@ -189,8 +189,10 @@ orders 1 ── N order_items
 | ---------- | ----------- | ---- | ------------ | --------------------------------------- |
 | id         | integer     | N    |              | PK                                      |
 | store_id   | integer     | N    |              | FK → `stores.id` **ON DELETE RESTRICT** |
-| status     | varchar     | Y    | `PENDING`    | `PENDING` / `APPROVED` / `REJECTED`     |
+| status     | varchar     | Y    | `PENDING`    | `PENDING` / `APPROVED` / `REJECTED` / `EXPIRED`(만료, #79) |
 | created_at | timestamptz | Y    | `now()` (앱) |                                         |
+
+- 부분 유니크 인덱스 `uq_order_drafts_store_pending`: `(store_id) WHERE status = 'PENDING'` — 매장당 대기 초안 1개. 새 초안을 만들 때 이전 날짜 대기 초안은 `EXPIRED` (#79)
 
 ## order_draft_items — 초안 품목
 
@@ -328,7 +330,8 @@ orders 1 ── N order_items
 | 14   | `e5b9c1d7a204` | `products.order_cycle_days`·`supplier_id` FK, `order_draft_items` 근거 4개 + `explanation`(jsonb, `predict_reason` 대체), `orders.draft_id` unique 제거 (#65) |
 | 15   | `f3a8d2c6b571` | `order_draft_item_logs.item_id` NULL 허용 + FK ON DELETE SET NULL (초안 재생성 때 수정 이력 보존, PR #76)                                                     |
 | 16   | `a1c4e7b9d382` | `orders.supplier_id`(FK → suppliers, ON DELETE SET NULL)·`supplier_name` 추가, 기존 발주 채우기 (#80)                                                          |
-| 17   | `b7d2f4a9c613` | `order_draft_items.adjusted_base_quantity`·`previous_adjusted_quantity`, `order_draft_item_logs.change_type` 추가 (재생성 시 오래된 수정값 초기화) (#78) — **현재 head** |
+| 17   | `b7d2f4a9c613` | `order_draft_items.adjusted_base_quantity`·`previous_adjusted_quantity`, `order_draft_item_logs.change_type` 추가 (재생성 시 오래된 수정값 초기화) (#78) |
+| 18   | `c3e8a1f5d927` | `order_drafts` 매장당 PENDING 1개 부분 유니크 인덱스, 기존 중복 PENDING은 최신 1개만 남기고 `EXPIRED` (#79) — **현재 head** |
 
 ## 규칙과 다른 점 (리팩터 예정)
 

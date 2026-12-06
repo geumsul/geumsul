@@ -94,11 +94,10 @@ def test_approve_and_reject_responses_have_totals(client):
     headers = owner_with_store(client)
     create_product(client, headers, unit_price=25000, pack_size=1000, supplier_id=default_supplier_id(client, headers))
     d1, _ = dummy_draft(client, headers)
-    d2, _ = dummy_draft(client, headers)
-
     approved = client.post(f"/api/v1/order-drafts/{d1}/approve", headers=headers).json()
     assert approved["order_id"] and approved["total_amount"] == 250 and approved["item_count"] == 1
 
+    d2, _ = dummy_draft(client, headers)  # 매장당 대기 초안은 1개라(#79) 승인 후에 만든다
     rejected = client.post(f"/api/v1/order-drafts/{d2}/reject", headers=headers).json()
     assert rejected["status"] == "REJECTED" and rejected["total_amount"] == 250
 

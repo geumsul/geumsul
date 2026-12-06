@@ -61,8 +61,8 @@ def test_reject_creates_no_order(client):
 def test_list_orders_and_status_filter(client):
     headers = owner_with_store(client)
     d1, _ = setup_draft(client, headers)
-    d2 = client.post("/api/v1/order-drafts/dummy", headers=headers).json()["draft_id"]
     o1 = approve(client, headers, d1).json()["order_id"]
+    d2 = client.post("/api/v1/order-drafts/dummy", headers=headers).json()["draft_id"]  # 대기 초안 1개 (#79)
     o2 = approve(client, headers, d2).json()["order_id"]
     client.post(f"/api/v1/orders/{o1}/receive", headers=headers)
 

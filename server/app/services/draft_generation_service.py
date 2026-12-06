@@ -16,8 +16,11 @@
 - 입고 예정: ORDERED 발주의 order_items 수량 합 (부분 입고는 MVP 제외)
 
 초안
-- 매장·날짜별 1개. 오늘 만들어진 PENDING 초안이 있으면 새로 만들지 않고 갱신한다
-  (같은 품목은 추천값·근거를 갱신, 필요 없어진 품목은 삭제)
+- 매장당 대기(PENDING) 초안은 1개 (#79, DB 부분 유니크 인덱스로 보장)
+  - 오늘 만들어진 PENDING 초안이 있으면 새로 만들지 않고 갱신한다
+    (같은 품목은 추천값·근거를 갱신, 필요 없어진 품목은 삭제)
+  - 이전 날짜의 PENDING 초안은 만료(EXPIRED) 처리한다 (부족한 재료가 없어 새 초안을 안 만들 때도)
+  - 동시에 두 요청이 새 초안을 만들려 하면 하나는 인덱스에 걸리고, 다시 시도해서 먼저 만든 초안을 갱신한다
 - 사장님이 고친 수량 (#78, PM 결정 A안)
   - 새 추천 수량이 고칠 때의 추천 수량(adjusted_base_quantity)과 같으면 수정값을 유지
   - 다르면 수정값을 초기화해서 새 추천 수량으로 발주되게 한다
@@ -30,6 +33,7 @@ from datetime import date, timedelta
 from decimal import ROUND_CEILING, Decimal
 
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import settings
@@ -43,6 +47,7 @@ from app.models.order_draft_item_log import OrderDraftItemLog
 from app.models.product import Product
 from app.schemas.common import format_quantity
 from app.services.dashboard_service import kst_start_utc, today_kst
+from app.services.order_draft_service import OrderDraftService
 from app.services.order_view import draft_views
 
 QUANTITY_STEP = Decimal("0.001")
@@ -224,31 +229,56 @@ class DraftGenerationService:
     def generate(db: Session, store_id: int, today: date | None = None) -> dict:
         """초안 생성 또는 오늘 PENDING 초안 갱신. 응답용 dict 를 돌려준다."""
         today = today or today_kst()
+        try:
+            return DraftGenerationService._generate(db, store_id, today)
+        except IntegrityError:
+            # 동시에 들어온 다른 요청이 먼저 PENDING 초안을 만들었다 (매장당 1개 인덱스, #79).
+            # 다시 계산하면 그 초안을 "오늘 초안"으로 찾아서 갱신한다.
+            db.rollback()
+            return DraftGenerationService._generate(db, store_id, today)
+
+    @staticmethod
+    def _generate(db: Session, store_id: int, today: date) -> dict:
         items, skipped_menus = DraftGenerationService.calculate(db, store_id, today)
+        today_start = kst_start_utc(today)
 
         draft = (
             db.query(OrderDraft)
             .filter(
                 OrderDraft.store_id == store_id,
                 OrderDraft.status == "PENDING",
-                OrderDraft.created_at >= kst_start_utc(today),
+                OrderDraft.created_at >= today_start,
             )
             .order_by(OrderDraft.id.desc())
+            .with_for_update()
             .first()
         )
 
         if draft is None and not items:
+            try:
+                expired_ids = OrderDraftService.expire_pending_drafts(db, store_id, before=today_start)
+                db.commit()
+            except Exception:
+                db.rollback()
+                raise
+            message = "부족한 재료가 없어 초안을 만들지 않았습니다."
+            if expired_ids:
+                message += f" 이전 날짜 대기 초안 {len(expired_ids)}개를 만료 처리했습니다."
             return {
-                "message": "부족한 재료가 없어 초안을 만들지 않았습니다.",
+                "message": message,
                 "created": False,
                 "draft": None,
                 "skipped_menus": skipped_menus,
                 "reset_item_ids": [],
+                "expired_draft_ids": expired_ids,
             }
 
         created = draft is None
         reset_items: list[OrderDraftItem] = []
+        expired_ids: list[int] = []
         try:
+            # 이전 날짜 대기 초안은 만료 (새 PENDING 을 넣기 전에 해야 인덱스에 안 걸림)
+            expired_ids = OrderDraftService.expire_pending_drafts(db, store_id, before=today_start)
             if created:
                 draft = OrderDraft(store_id=store_id, status="PENDING")
                 db.add(draft)
@@ -285,12 +315,15 @@ class DraftGenerationService:
             message = "부족한 재료가 없어 오늘 대기 중인 초안을 비웠습니다."
         if reset_items:
             message += f" 추천 수량이 바뀌어 수정한 수량을 초기화한 품목이 {len(reset_items)}개 있습니다."
+        if expired_ids:
+            message += f" 이전 날짜 대기 초안 {len(expired_ids)}개를 만료 처리했습니다."
         return {
             "message": message,
             "created": created,
             "draft": draft_views(db, store_id, [draft])[0],
             "skipped_menus": skipped_menus,
             "reset_item_ids": sorted(item.id for item in reset_items),
+            "expired_draft_ids": expired_ids,
         }
 
     @staticmethod
