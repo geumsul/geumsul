@@ -9,8 +9,9 @@
 - 단가가 없는 품목은 금액 null
 - 합계 금액 = 금액이 있는 품목들의 합 (금액 있는 품목이 하나도 없으면 null)
 
-입고 예정일 (#114, DB 컬럼 없이 응답에서 계산)
-- 품목 = 발주일(한국 시간 날짜) + 품목의 현재 리드타임(products.lead_time, 일). 리드타임 없으면 null
+입고 예정일 (#114, 응답에서 계산)
+- 품목 = 발주일(한국 시간 날짜) + 발주 시점 리드타임(order_items.lead_time, 일, #121)
+  - #121 이전 발주(저장값 없음)는 품목의 현재 리드타임(products.lead_time). 리드타임 없으면 null
 - 발주 = 품목 입고 예정일 중 가장 늦은 날 (리드타임 있는 품목이 하나도 없으면 null)
 """
 from datetime import date, datetime, timedelta, timezone
@@ -19,7 +20,7 @@ from typing import Iterable
 
 from sqlalchemy.orm import Session
 
-from app.models.order import Order
+from app.models.order import Order, OrderItem
 from app.models.order_draft import OrderDraft, OrderDraftItem
 from app.models.product import Product
 from app.models.supplier import Supplier
@@ -98,6 +99,13 @@ def arrival_date(ordered_on: date | None, lead_time: int | None) -> date | None:
     return ordered_on + timedelta(days=lead_time)
 
 
+def _order_item_lead_time(item: OrderItem, products: dict[int, dict]) -> int | None:
+    """발주 품목의 리드타임: 발주 시점에 저장한 값 (#121), 없으면(#121 이전 발주) 품목의 현재 값."""
+    if item.lead_time is not None:
+        return item.lead_time
+    return products.get(item.product_id, {}).get("lead_time")
+
+
 def _total(amounts: list[int | None]) -> int | None:
     known = [a for a in amounts if a is not None]
     return sum(known) if known else None
@@ -164,7 +172,7 @@ def order_view(order: Order, products: dict[int, dict]) -> dict:
             "product_id": i.product_id,
             "quantity": i.quantity,
             **_product_fields(i.product_id, i.quantity, products),
-            "expected_arrival_date": arrival_date(ordered_on, products.get(i.product_id, {}).get("lead_time")),
+            "expected_arrival_date": arrival_date(ordered_on, _order_item_lead_time(i, products)),
         }
         if has_snapshot:
             row["supplier_id"] = order.supplier_id

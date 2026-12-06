@@ -39,5 +39,8 @@ class OrderItem(Base):
     order_id = Column(Integer, ForeignKey("orders.id"), nullable=False)
     product_id = Column(Integer, ForeignKey("products.id"), nullable=False)
     quantity = Column(Numeric(12, 3), nullable=False)  # 최종 확정된 발주 수량
+    # 발주 시점의 품목 리드타임(일) 스냅샷 (#121). 입고 예정일 = 발주일 + 이 값.
+    # 나중에 품목 리드타임을 바꿔도 과거 발주의 예정일은 그대로. #121 이전 발주는 NULL → 품목의 현재 리드타임 사용
+    lead_time = Column(Integer, nullable=True)
 
     order = relationship("Order", back_populates="items")
