@@ -7,7 +7,7 @@ from app.models.enums import DraftItemLogChangeType, ProductUnit
 from app.schemas.common import Quantity
 from app.schemas.order import OrderResponse
 
-DraftStatus = Literal["PENDING", "APPROVED", "REJECTED"]
+DraftStatus = Literal["PENDING", "APPROVED", "REJECTED", "EXPIRED"]
 
 
 class ExplanationFactor(BaseModel):
@@ -72,7 +72,7 @@ class OrderDraftResponse(BaseModel):
 
     id: int
     store_id: int
-    status: str            # PENDING(대기) / APPROVED(승인) / REJECTED(반려)
+    status: str            # PENDING(대기) / APPROVED(승인) / REJECTED(반려) / EXPIRED(만료, #79)
     created_at: datetime
     item_count: int = 0                    # 품목 수 (#54)
     total_amount: Optional[int] = None     # 합계 금액 — 금액 있는 품목 합 (하나도 없으면 null) (#54)
@@ -118,6 +118,7 @@ class DraftGenerateResult(BaseModel):
     draft: Optional[OrderDraftResponse] = None  # 부족한 재료가 없고 오늘 초안도 없으면 null
     skipped_menus: List[SkippedMenu] = []       # 예측이 없어 계산에서 빠진 메뉴
     reset_item_ids: List[int] = []              # 추천이 바뀌어 사장님 수정값을 초기화한 품목 id (#78)
+    expired_draft_ids: List[int] = []           # 이번에 만료(EXPIRED) 처리한 이전 날짜 대기 초안 id (#79)
 
 
 class DraftApproveResponse(OrderDraftResponse):

@@ -29,6 +29,7 @@ def generate_order_draft(store: CurrentStore, db: DbSession):
     - 예측 재료 수요 = Σ (기간 내 메뉴별 예측 판매량 × 레시피 사용량), 활성 모델 버전만
     - 부족분 = max(0, 예측 재료 수요 + 안전재고 − 현재 재고 − 입고 예정) → 묶음 단위로 올림
     - 오늘 대기(PENDING) 중인 초안이 있으면 새로 만들지 않고 갱신
+    - 매장당 대기 초안은 1개: 이전 날짜 대기 초안은 만료(EXPIRED) 처리, expired_draft_ids 로 알려 줌 (#79)
     - 사장님이 고친 수량: 추천이 그대로면 유지, 바뀌었으면 초기화 (#78).
       초기화한 품목은 reset_item_ids, 품목의 adjustment_reset·previous_adjusted_quantity 로 알려 줌
     - 예측이 없는 메뉴는 skipped_menus 로 알려 줌
@@ -40,7 +41,7 @@ def generate_order_draft(store: CurrentStore, db: DbSession):
 def get_order_drafts(
     store: CurrentStore,
     db: DbSession,
-    status: Optional[DraftStatus] = Query(default=None, description="PENDING / APPROVED / REJECTED"),
+    status: Optional[DraftStatus] = Query(default=None, description="PENDING / APPROVED / REJECTED / EXPIRED"),
 ):
     """내 매장 발주 초안 목록 (최신순). 품목명·단위·거래처·금액, 품목 수·합계 금액 포함."""
     return draft_views(db, store.id, OrderDraftService.get_drafts(db, store.id, status))
@@ -99,7 +100,7 @@ def reject_draft(draft_id: int, store: CurrentStore, db: DbSession):
 @router.post(
     "/dummy",
     response_model=DummyDraftResult,
-    description="[개발용] 화면 확인용 가짜 초안 (내 매장 첫 번째 품목, 추천 10개). 운영에서는 POST /order-drafts/generate 를 쓴다.",
+    description="[개발용] 화면 확인용 가짜 초안 (내 매장 첫 번째 품목, 추천 10개). 기존 대기 초안은 만료 처리 (#79). 운영에서는 POST /order-drafts/generate 를 쓴다.",
 )
 def create_dummy_draft(store: CurrentStore, db: DbSession):
     return OrderDraftService.create_dummy_draft(db, store.id)

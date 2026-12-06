@@ -258,6 +258,7 @@ def test_nothing_to_order(client):
         "draft": None,
         "skipped_menus": [],
         "reset_item_ids": [],
+        "expired_draft_ids": [],
     }
 
 

@@ -32,6 +32,11 @@ class OrderDraftService:
 
     @staticmethod
     def _ensure_pending(draft: OrderDraft) -> None:
+        if draft.status == "EXPIRED":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="날짜가 지나 만료된 초안입니다. 새 초안을 만들어 주세요.",
+            )
         if draft.status != "PENDING":
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -142,8 +147,26 @@ class OrderDraftService:
         return draft
 
     @staticmethod
+    def expire_pending_drafts(db: Session, store_id: int, before=None) -> list[int]:
+        """매장의 대기(PENDING) 초안을 만료(EXPIRED) 처리하고 id 목록을 돌려준다 (#79). commit 은 호출한 쪽에서.
+
+        before(UTC datetime)를 주면 그 시각 이전에 만든 초안만 만료한다.
+        """
+        query = db.query(OrderDraft).filter(OrderDraft.store_id == store_id, OrderDraft.status == "PENDING")
+        if before is not None:
+            query = query.filter(OrderDraft.created_at < before)
+        drafts = query.order_by(OrderDraft.id).with_for_update().all()
+        for draft in drafts:
+            draft.status = "EXPIRED"
+        db.flush()  # 새 PENDING 초안을 넣기 전에 반영 (매장당 PENDING 1개 인덱스)
+        return [draft.id for draft in drafts]
+
+    @staticmethod
     def create_dummy_draft(db: Session, store_id: int) -> dict:
-        """[테스트용] AI(승범 담당)가 초안을 만들었다고 가정하고 품목 1개짜리 초안을 만든다."""
+        """[테스트용] AI(승범 담당)가 초안을 만들었다고 가정하고 품목 1개짜리 초안을 만든다.
+
+        매장당 대기 초안은 1개라서(#79) 기존 대기 초안은 만료(EXPIRED) 처리한다.
+        """
         product = (
             db.query(Product)
             .filter(Product.store_id == store_id, Product.is_active.is_(True))
@@ -153,6 +176,7 @@ class OrderDraftService:
         if not product:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="매장에 등록된 품목이 없습니다.")
 
+        OrderDraftService.expire_pending_drafts(db, store_id)
         draft = OrderDraft(store_id=store_id, status="PENDING")
         db.add(draft)
         db.flush()

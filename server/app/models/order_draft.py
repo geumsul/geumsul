@@ -1,4 +1,4 @@
-from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, Numeric, String
+from sqlalchemy import JSON, Column, DateTime, ForeignKey, Index, Integer, Numeric, String, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -11,11 +11,23 @@ class OrderDraft(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     store_id = Column(Integer, ForeignKey("stores.id", ondelete="RESTRICT"), index=True, nullable=False)
-    status = Column(String, default="PENDING")  # PENDING(대기), APPROVED(승인됨), REJECTED(거절됨)
+    # PENDING(대기), APPROVED(승인됨), REJECTED(사장님 반려), EXPIRED(날짜가 지나 만료, #79)
+    status = Column(String, default="PENDING")
     created_at = Column(DateTime(timezone=True), default=func.now())
 
     # 1:N 관계 설정 (초안 하나에 여러 아이템이 들어감)
     items = relationship("OrderDraftItem", back_populates="draft", cascade="all, delete-orphan")
+
+    __table_args__ = (
+        # 매장당 대기(PENDING) 초안은 1개만 (#79). 동시에 두 번 생성 요청이 와도 DB 가 막는다.
+        Index(
+            "uq_order_drafts_store_pending",
+            "store_id",
+            unique=True,
+            postgresql_where=text("status = 'PENDING'"),
+            sqlite_where=text("status = 'PENDING'"),
+        ),
+    )
 
 
 class OrderDraftItem(Base):
