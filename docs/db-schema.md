@@ -334,6 +334,7 @@ orders 1 ── N order_items
 | 17   | `b7d2f4a9c613` | `order_draft_items.adjusted_base_quantity`·`previous_adjusted_quantity`, `order_draft_item_logs.change_type` 추가 (재생성 시 오래된 수정값 초기화) (#78) |
 | 18   | `c3e8a1f5d927` | `order_drafts` 매장당 PENDING 1개 부분 유니크 인덱스, 기존 중복 PENDING은 최신 1개만 남기고 `EXPIRED` (#79) |
 | 19   | `d4f9b2c6e815` | `order_items.lead_time` 추가 (발주 시점 리드타임, 기존 발주는 NULL) (#121) — **현재 head** |
+
 ## 규칙과 다른 점 (리팩터 예정)
 
 | 항목           | 팀 규칙                        | 현재 코드                            | 대상                                                                              |
