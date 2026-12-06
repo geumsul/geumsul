@@ -46,3 +46,14 @@ class OrderResponse(BaseModel):
     # 입고 예정일 (#114) = 품목 입고 예정일 중 가장 늦은 날. 리드타임 있는 품목이 없으면 null
     expected_arrival_date: Optional[date] = None
     items: List[OrderItemResponse] = []
+
+
+class OrderSummaryResponse(BaseModel):
+    """한 달(한국 시간) 발주 집계 (#120). GET /orders/summary?month=YYYY-MM"""
+    month: str                             # 집계한 달 (YYYY-MM)
+    start_date: date                       # 그 달 1일
+    end_date: date                         # 그 달 마지막 날
+    order_count: int                       # 그 달 발주 건수
+    # 그 달 발주 금액 합 (단가 있는 품목만). 발주 없으면 0, 단가 있는 품목이 하나도 없으면 null
+    total_amount: Optional[int] = None
+    pending_count: int                     # 그 달 발주 중 아직 입고 안 된(ORDERED) 건수

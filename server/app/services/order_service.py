@@ -1,4 +1,5 @@
 from collections import defaultdict
+from datetime import date, timedelta
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
@@ -7,6 +8,7 @@ from app.models.order import Order, OrderItem
 from app.models.order_draft import OrderDraft
 from app.models.product import Product
 from app.models.supplier import Supplier
+from app.services.dashboard_service import _orders_amount, kst_start_utc, today_kst
 from app.services.inventory_service import InventoryService
 
 
@@ -85,11 +87,56 @@ class OrderService:
         return orders
 
     @staticmethod
-    def get_orders(db: Session, store_id: int, order_status: str | None = None) -> list[Order]:
+    def get_orders(
+        db: Session,
+        store_id: int,
+        order_status: str | None = None,
+        date_from: date | None = None,
+        date_to: date | None = None,
+    ) -> list[Order]:
+        """발주 목록. date_from ~ date_to 는 한국 시간 발주일 기준, 양 끝 포함 (#120)."""
+        if date_from and date_to and date_from > date_to:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="조회 시작일(from)이 종료일(to)보다 늦습니다."
+            )
         query = db.query(Order).filter(Order.store_id == store_id)
         if order_status:
             query = query.filter(Order.status == order_status)
+        if date_from:
+            query = query.filter(Order.created_at >= kst_start_utc(date_from))
+        if date_to:
+            # to 날짜 하루 전체 포함 → 다음 날 00:00(KST) 미만
+            query = query.filter(Order.created_at < kst_start_utc(date_to + timedelta(days=1)))
         return query.order_by(Order.created_at.desc(), Order.id.desc()).all()
+
+    @staticmethod
+    def get_monthly_summary(db: Session, store_id: int, month: str | None = None) -> dict:
+        """한 달(한국 시간) 발주 집계 (#120). month 는 YYYY-MM, 없으면 이번 달.
+
+        - order_count: 그 달에 만든 발주 건수
+        - total_amount: 그 달 발주 금액 합 (대시보드 이번 주 발주액과 같은 규칙:
+          발주 없으면 0, 발주는 있는데 단가 있는 품목이 하나도 없으면 null)
+        - pending_count: 그 달 발주 중 아직 입고 안 된(ORDERED) 건수
+        """
+        if month:
+            year, mon = (int(v) for v in month.split("-"))
+            first_day = date(year, mon, 1)
+        else:
+            first_day = today_kst().replace(day=1)
+        next_first = (first_day + timedelta(days=32)).replace(day=1)
+        start_utc, end_utc = kst_start_utc(first_day), kst_start_utc(next_first)
+
+        in_month = db.query(Order).filter(
+            Order.store_id == store_id, Order.created_at >= start_utc, Order.created_at < end_utc
+        )
+        return {
+            "month": first_day.strftime("%Y-%m"),
+            "start_date": first_day,
+            "end_date": next_first - timedelta(days=1),
+            "order_count": in_month.count(),
+            "total_amount": _orders_amount(db, store_id, start_utc, end_utc),
+            "pending_count": in_month.filter(Order.status == "ORDERED").count(),
+        }
 
     @staticmethod
     def get_order(db: Session, store_id: int, order_id: int) -> Order:
