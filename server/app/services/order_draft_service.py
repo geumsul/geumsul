@@ -33,8 +33,9 @@ class OrderDraftService:
     @staticmethod
     def _ensure_pending(draft: OrderDraft) -> None:
         if draft.status == "EXPIRED":
+            # 재승인(409)과 맞춰서, 이미 끝난 초안이라 지금 상태와 충돌 → 409 (#79 리뷰)
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
+                status_code=status.HTTP_409_CONFLICT,
                 detail="날짜가 지나 만료된 초안입니다. 새 초안을 만들어 주세요.",
             )
         if draft.status != "PENDING":

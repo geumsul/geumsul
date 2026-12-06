@@ -2,7 +2,7 @@
 
 - 새 초안을 만들 때 이전 날짜 PENDING 초안 → EXPIRED
 - 매장당 PENDING 은 1개 (DB 부분 유니크 인덱스)
-- EXPIRED 초안은 승인·반려·수정 불가, 대시보드 대기 건수에서 제외
+- EXPIRED 초안은 승인·반려·수정 불가(409), 대시보드 대기 건수에서 제외
 """
 from datetime import timedelta
 from decimal import Decimal
@@ -123,7 +123,7 @@ def test_expired_draft_cannot_be_approved_rejected_or_adjusted(client):
         f"/api/v1/order-drafts/{old_id}/items/{item_id}", json={"adjusted_quantity": 1}, headers=headers
     )
     for res in (approve, reject, patch):
-        assert res.status_code == 400 and res.json()["detail"] == EXPIRED_DETAIL
+        assert res.status_code == 409 and res.json()["detail"] == EXPIRED_DETAIL
 
 
 def test_expired_status_filter_and_dashboard_count(client):
