@@ -67,7 +67,7 @@ export function OnboardingPage({ onComplete }: { onComplete: (store: Store) => v
       <div className="onboarding-title">
         <div className="store-icon"><Icon name="home" size={26} /></div>
         <h1>매장 이름과 위치를 알려주세요</h1>
-        <p>위치를 알면 그 동네 날씨와 상권에 맞춰 발주량을 추천할 수 있어요.</p>
+        <p>매장을 등록하면 판매 데이터를 올리고 발주 초안을 받아볼 수 있어요.</p>
       </div>
       <form className="store-form" onSubmit={submit}>
         <label className="onboarding-field" htmlFor="store-name">
@@ -86,7 +86,7 @@ export function OnboardingPage({ onComplete }: { onComplete: (store: Store) => v
         </label>
         <div className="onboarding-notice">
           <Icon name="sparkle" size={19} />
-          <p><strong>입력한 정보는 이렇게 활용돼요</strong><span>매장 위치로 날씨와 상권 데이터를 가져와서 우리 카페에 맞는 발주량을 추천합니다.</span></p>
+          <p><strong>발주량은 이렇게 추천해요</strong><span>올려주신 판매 데이터의 판매 추세·요일과 현재 재고를 함께 분석해서 우리 카페에 맞는 발주량을 추천합니다.</span></p>
         </div>
         {error && <p className="form-error"><Icon name="alert" size={16} />{error}</p>}
         <button className="onboarding-submit" type="submit" disabled={saving}>{saving ? '등록 중...' : '다음 단계로'} <Icon name="arrow" size={19} /></button>

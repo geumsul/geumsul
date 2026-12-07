@@ -15,7 +15,7 @@ export function day(days: number) {
   return at(days).slice(0, 10);
 }
 
-/** 지금이 더운 철인지 (5~9월). 아이스/따뜻한 음료 비율, 날씨 mock에 씀 */
+/** 지금이 더운 철인지 (5~9월). mock에서 아이스/따뜻한 음료 컵 비율 정할 때 씀 */
 export function isWarmSeason() {
   const month = new Date().getMonth() + 1;
   return month >= 5 && month <= 9;
