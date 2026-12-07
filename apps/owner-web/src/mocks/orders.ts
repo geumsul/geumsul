@@ -1,4 +1,4 @@
-import type { OrderDetail, OrderSummary } from '../types';
+import type { OrderDetail, OrderMonthSummary, OrderPeriod, OrderSummary } from '../types';
 import { at, day } from './time';
 import { inventoryMock } from './inventory';
 
@@ -26,7 +26,21 @@ const orders: OrderDetail[] = [
       { id: 4, name: '휘핑크림', detail: '1팩 = 500ml', ordered: 1000, received: 0, unit: 'ml', price: 9, expectedDate: day(-2) },
     ],
   },
+  // 지난 달쯤 발주 (조회 기간 "지난 달·최근 3개월" 확인용, #124)
+  {
+    id: 92, orderedAt: at(-33, 9, 10), supplier: '빈스로스터리', expectedDate: null, status: 'received', itemCount: 0, amount: 0,
+    items: [{ id: 7, name: '원두 (하우스 블렌드)', detail: '1봉 = 1,000g', ordered: 4000, received: 4000, unit: 'g', price: 28, expectedDate: day(-31) }],
+  },
+  {
+    id: 88, orderedAt: at(-40, 14, 30), supplier: '카페유통', expectedDate: null, status: 'received', itemCount: 0, amount: 0,
+    items: [{ id: 8, name: '바닐라 시럽', detail: '1병 = 1,000ml', ordered: 2000, received: 2000, unit: 'ml', price: 12, expectedDate: day(-37) }],
+  },
 ];
+
+/** 발주일(한국 날짜) YYYY-MM-DD */
+const orderDate = (order: OrderDetail) => order.orderedAt.slice(0, 10);
+const inPeriod = (order: OrderDetail, period?: OrderPeriod) =>
+  (!period?.from || orderDate(order) >= period.from) && (!period?.to || orderDate(order) <= period.to);
 
 /** 발주 입고 예정일 = 품목 중 가장 늦은 날 (서버 expected_arrival_date 와 같은 기준, #95) */
 const latest = (dates: (string | null | undefined)[]) => dates.filter((value): value is string => !!value).sort().pop() ?? null;
@@ -49,7 +63,24 @@ function findOrder(id: number) {
 }
 
 export const ordersMock = {
-  list: () => orders.map((order) => toSummary(withTotals(order))),
+  list: (period?: OrderPeriod) => {
+    if (period?.from && period.to && period.from > period.to) throw new Error('조회 시작일(from)이 종료일(to)보다 늦습니다.');
+    return orders.filter((order) => inPeriod(order, period)).map((order) => toSummary(withTotals(order)));
+  },
+  /** 이번 달 집계 (서버 GET /orders/summary 와 같은 계산) */
+  summary: (empty: boolean): OrderMonthSummary => {
+    const today = day(0);
+    const month = today.slice(0, 7);
+    const [year, monthNumber] = month.split('-').map(Number);
+    const endDate = `${month}-${String(new Date(year, monthNumber, 0).getDate()).padStart(2, '0')}`;
+    const monthly = empty ? [] : orders.filter((order) => orderDate(order).startsWith(month)).map(withTotals);
+    return {
+      month, startDate: `${month}-01`, endDate,
+      orderCount: monthly.length,
+      totalAmount: monthly.reduce((sum, order) => sum + (order.amount ?? 0), 0),
+      pendingCount: monthly.filter((order) => order.status === 'ordered').length,
+    };
+  },
   get: (id: number) => withTotals(findOrder(id)),
   /** 전량 입고: 발주 수량 그대로 받은 걸로 처리 (MVP는 부분 입고 없음) */
   receive: (id: number) => {
