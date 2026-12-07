@@ -4,8 +4,8 @@ import { draftsMock } from './drafts';
 import { inventoryMock } from './inventory';
 import { ordersMock } from './orders';
 
-/** 최근 7일 카페 매출 (원) */
-const weeklySales = [612000, 548000, 583000, 571000, 604000, 698000, 742000];
+/** 최근 7일 카페 매출 (원). 서버처럼 오늘까지 7일, 오늘은 판매 업로드 전이라 0 (#123) */
+const weeklySales = [612000, 548000, 583000, 571000, 604000, 698000, 0];
 
 /** 대시보드는 다른 mock 데이터로 계산함 (화면끼리 숫자 맞게) */
 export const dashboardMock = {
