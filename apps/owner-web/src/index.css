@@ -498,3 +498,12 @@ button.unassigned-chip:hover, button.unassigned-chip.active { border-color: #e29
 .order-late-notice svg { flex: none; margin-top: 1px; }
 .order-late-notice strong { color: #a83237; font-size: 13px; }
 .order-late-notice p { margin-top: 3px; color: #9a6066; font-size: 12px; }
+
+/* 발주 초안 예측 모델 + 평균 오차 (#122) */
+.draft-ai-notice .draft-model-info { margin-left: auto; padding-left: 18px; border-left: 1px solid #d5e5f9; display: flex; flex-direction: column; gap: 3px; text-align: right; }
+.draft-model-info small { color: #8390a1; font-size: 12px; }
+.draft-model-info p { color: #5d6e86; font-size: 12px; white-space: nowrap; }
+.draft-model-info p strong { color: #2871d4; font-size: 13px; }
+.draft-model-info p i { margin: 0 6px; color: #a9b6c6; font-style: normal; }
+.draft-model-info p b { color: #2871d4; font-size: 13px; }
+.draft-model-info > span { color: #8390a1; font-size: 12px; }

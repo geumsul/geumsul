@@ -133,7 +133,12 @@ export type DraftSummary = {
   amount: number | null; // 합계 금액. 단가 있는 품목이 하나도 없으면 null → "-"
   status: DraftStatus;
   resetCount?: number; // 추천이 바뀌어 수정값이 초기화된 품목 수 (목록 응답에 품목이 있을 때만 계산)
+  /** 초안 만들 때 쓴 예측 모델 (#119/#122). null = 여러 모델 섞임·예전 초안·더미 초안 → 화면에 "-" */
+  model?: DraftModel | null;
 };
+
+/** 발주 초안 예측 모델 (서버 model_name / model_version / algorithm) */
+export type DraftModel = { name: string; version: string | null; algorithm: string | null };
 
 export type DraftFactor = {
   label: string;

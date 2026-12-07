@@ -425,7 +425,11 @@ type DraftItemResponse = {
   adjustmentReset?: boolean | null;
   previousAdjustedQuantity?: number | null;
 };
-type DraftResponse = { id: number; status: string; createdAt: string; itemCount?: number; totalAmount?: number | null; items?: DraftItemResponse[] };
+type DraftResponse = {
+  id: number; status: string; createdAt: string; itemCount?: number; totalAmount?: number | null; items?: DraftItemResponse[];
+  // 초안에 쓴 예측 모델 (#119). 여러 모델 섞임·예전 초안·더미 초안이면 null
+  modelName?: string | null; modelVersion?: string | null; algorithm?: string | null;
+};
 
 /** 수정값 초기화 여부 (서버 adjustment_reset, #78) */
 const isReset = (line: DraftItemResponse) => !!line.adjustmentReset;
@@ -439,6 +443,7 @@ const toDraftSummary = (draft: DraftResponse): DraftSummary => ({
   status: lower<DraftStatus>(draft.status),
   // 목록 응답에 품목이 있으면 초기화된 품목 수 셈 (없으면 목록엔 안 보여주고 상세에서만 안내)
   resetCount: draft.items ? draft.items.filter(isReset).length : undefined,
+  model: draft.modelName ? { name: draft.modelName, version: draft.modelVersion ?? null, algorithm: draft.algorithm ?? null } : null,
 });
 
 /** 예측 근거 글: explanation.factors 의 label 을 이어 붙임 (#65). 콜드 스타트면 안내 문구 추가 */
@@ -659,5 +664,13 @@ export const modelVersionsApi = {
     if (USE_MOCK) return mockResponse(() => mockList(modelVersionsMock.list(name)));
     const query = name ? `?name=${encodeURIComponent(name)}` : '';
     return request<ModelVersion[]>(`/model-versions/${query}`);
+  },
+  /**
+   * 그 모델의 지금 쓰는(is_active) 버전 평균 오차 WAPE (#122). 0.149 = 평균 14.9% 빗나감
+   * 활성 버전이 없거나 metrics.wape가 아직 없으면(#112 적재 전) null → "-"
+   */
+  activeWape: async (name: string): Promise<number | null> => {
+    const wape = (await modelVersionsApi.list(name)).find((model) => model.name === name && model.isActive)?.metrics?.wape;
+    return typeof wape === 'number' && Number.isFinite(wape) ? wape : null;
   },
 };

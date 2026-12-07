@@ -30,11 +30,14 @@ const pastItems = (count: number, scale: number): DraftItem[] =>
     return { ...item, recommended: qty, final: qty };
   });
 
+/** 초안에 쓴 예측 모델 (#119). 예전 초안(1·2번)은 모델 정보 없음 → "-" */
+const LGBM = { name: 'menu_demand_lgbm_global', version: '2026.12.04', algorithm: 'lightgbm' };
+
 const drafts: DraftDetail[] = [
-  { id: 4, targetDate: day(1), createdAt: at(0, 6, 0), status: 'pending', items: todayItems, itemCount: 0, amount: 0 },
-  { id: 3, targetDate: day(0), createdAt: at(-1, 6, 0), status: 'approved', items: pastItems(4, 0.9), itemCount: 0, amount: 0 },
-  { id: 2, targetDate: day(-1), createdAt: at(-2, 6, 0), status: 'approved', items: pastItems(5, 1.1), itemCount: 0, amount: 0 },
-  { id: 1, targetDate: day(-2), createdAt: at(-3, 6, 0), status: 'rejected', items: pastItems(3, 0.8), itemCount: 0, amount: 0 },
+  { id: 4, targetDate: day(1), createdAt: at(0, 6, 0), status: 'pending', items: todayItems, itemCount: 0, amount: 0, model: LGBM },
+  { id: 3, targetDate: day(0), createdAt: at(-1, 6, 0), status: 'approved', items: pastItems(4, 0.9), itemCount: 0, amount: 0, model: LGBM },
+  { id: 2, targetDate: day(-1), createdAt: at(-2, 6, 0), status: 'approved', items: pastItems(5, 1.1), itemCount: 0, amount: 0, model: null },
+  { id: 1, targetDate: day(-2), createdAt: at(-3, 6, 0), status: 'rejected', items: pastItems(3, 0.8), itemCount: 0, amount: 0, model: null },
 ];
 
 /**
@@ -82,11 +85,12 @@ export const draftsMock = {
         return { ...item, recommended, final: recommended, adjustmentReset: edited, previousAdjusted: edited ? item.final : null };
       });
       today.createdAt = nowAt();
+      today.model = LGBM; // 다시 만들면 모델 정보가 채워짐
       return { message: '오늘 대기 중인 초안을 새 예측으로 갱신했습니다.', created: false, draftId: today.id, skippedMenus: SKIPPED_MENUS, resetCount };
     }
     const draft: DraftDetail = {
       id: Math.max(0, ...drafts.map((entry) => entry.id)) + 1, targetDate: day(1), createdAt: nowAt(), status: 'pending',
-      items: todayItems.map((item) => ({ ...item, final: item.recommended, adjustmentReset: false, previousAdjusted: null })), itemCount: 0, amount: 0,
+      items: todayItems.map((item) => ({ ...item, final: item.recommended, adjustmentReset: false, previousAdjusted: null })), itemCount: 0, amount: 0, model: LGBM,
     };
     drafts.unshift(draft);
     return { message: '새 발주 초안을 만들었습니다.', created: true, draftId: draft.id, skippedMenus: SKIPPED_MENUS, resetCount: 0 };
