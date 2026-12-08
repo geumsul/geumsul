@@ -1,6 +1,6 @@
 # DB 스키마
 
-> 기준: `server/app/models/*` + Alembic head `d4f9b2c6e815` (2026-12-06 시점 코드)
+> 기준: `server/app/models/*` + Alembic head `e6a1c3f8b247` (2026-12-08 시점 코드)
 > 실제 DB는 PostgreSQL (로컬: Docker PostgreSQL / 테스트 서버: AWS RDS). 스키마 변경은 **Alembic으로만** 합니다.
 
 팀 DB 규칙과 다른 부분은 각 표에 **⚠️ 리팩터 예정**으로 표시하고, 맨 아래 [규칙과 다른 점](#규칙과-다른-점-리팩터-예정)에 모아 두었습니다.
@@ -24,6 +24,7 @@ menus 1 ── N menu_recipes N ── 1 products (메뉴 1개당 재료 사용�
 menus 1 ── N sales                       (FK, ON DELETE RESTRICT — 메뉴 판매 기록, #29)
 
 stores 1 ── N forecasts N ── 1 menus     (FK, ON DELETE RESTRICT — 메뉴 판매량 예측)
+stores 1 ── N store_events               (FK, ON DELETE RESTRICT — 매장 일정: 단체 주문·행사·휴무, #141)
 model_versions 1 ── N forecasts          (FK, ON DELETE RESTRICT, model_versions 는 매장과 무관한 전역 테이블)
 
 order_drafts 1 ── N order_draft_items 1 ── N order_draft_item_logs
@@ -309,6 +310,24 @@ orders 1 ── N order_items
 - index `(store_id, target_date)` — 매장의 기간별 예측 조회
 - 재료 수요는 `forecasts.predicted_qty × menu_recipes.quantity`로 환산
 
+
+## store_events — 매장 일정 (#141)
+
+| 컬럼       | 타입                | NULL | 기본값       | 설명                                                              |
+| ---------- | ------------------- | ---- | ------------ | ----------------------------------------------------------------- |
+| id         | integer             | N    |              | PK                                                                |
+| store_id   | integer             | N    |              | FK → `stores.id` **ON DELETE RESTRICT**                           |
+| event_date | date                | N    |              | 일정 날짜                                                         |
+| event_type | varchar(20) + CHECK | N    |              | `GROUP_ORDER` 단체 주문 / `EVENT` 행사 / `CLOSED` 휴무            |
+| category   | varchar(50)         | Y    |              | 메뉴 분류(`menus.category`). 휴무는 NULL                          |
+| quantity   | numeric(12,3)       | Y    |              | 단체 주문 수량 (메뉴 개수, > 0)                                   |
+| multiplier | numeric(6,3)        | Y    |              | 행사 배율 (> 0)                                                   |
+| memo       | varchar(200)        | Y    |              | 메모                                                              |
+| created_at | timestamptz         | N    | `now()` (DB) |                                                                   |
+
+- index `(store_id, event_date)` — 초안 생성 때 기간 내 일정 조회
+- 초안 반영 순서: 휴무(그날 예측 0) → 행사(× 배율, 같은 날·분류는 곱함) → 단체 주문(+ 수량, 분류 안 메뉴에 예측 비율대로, 예측 없으면 똑같이)
+
 ---
 
 ## 마이그레이션 이력
@@ -333,7 +352,8 @@ orders 1 ── N order_items
 | 16   | `a1c4e7b9d382` | `orders.supplier_id`(FK → suppliers, ON DELETE SET NULL)·`supplier_name` 추가, 기존 발주 채우기 (#80)                                                          |
 | 17   | `b7d2f4a9c613` | `order_draft_items.adjusted_base_quantity`·`previous_adjusted_quantity`, `order_draft_item_logs.change_type` 추가 (재생성 시 오래된 수정값 초기화) (#78) |
 | 18   | `c3e8a1f5d927` | `order_drafts` 매장당 PENDING 1개 부분 유니크 인덱스, 기존 중복 PENDING은 최신 1개만 남기고 `EXPIRED` (#79) |
-| 19   | `d4f9b2c6e815` | `order_items.lead_time` 추가 (발주 시점 리드타임, 기존 발주는 NULL) (#121) — **현재 head** |
+| 19   | `d4f9b2c6e815` | `order_items.lead_time` 추가 (발주 시점 리드타임, 기존 발주는 NULL) (#121) |
+| 20   | `e6a1c3f8b247` | `store_events` 테이블 추가 (매장 일정: 단체 주문·행사·휴무) (#141) — **현재 head** |
 
 ## 규칙과 다른 점 (리팩터 예정)
 
