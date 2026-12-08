@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import auth, health, menus, products, stores, suppliers, users, inventory, sales, order_drafts, orders, dashboard, alerts, forecasts, model_versions
+from app.api.v1.endpoints import auth, health, menus, products, stores, suppliers, users, inventory, sales, order_drafts, orders, dashboard, alerts, forecasts, model_versions, store_events
 
 api_router = APIRouter()
 
@@ -21,3 +21,4 @@ api_router.include_router(alerts.router, prefix="/alerts", tags=["alerts"])
 api_router.include_router(menus.router, prefix="/menus", tags=["menus"])
 api_router.include_router(forecasts.router, prefix="/forecasts", tags=["forecasts"])
 api_router.include_router(model_versions.router, prefix="/model-versions", tags=["model-versions"])
+api_router.include_router(store_events.router, prefix="/store-events", tags=["store-events"])

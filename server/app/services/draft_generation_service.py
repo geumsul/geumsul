@@ -14,6 +14,21 @@
 - menus / menu_recipes: 판매 중인 메뉴, 삭제 안 된 품목만
 - inventory: 현재 재고
 - 입고 예정: ORDERED 발주의 order_items 수량 합 (부분 입고는 MVP 제외)
+- store_events: 사장님이 입력한 매장 일정 (#141) → 메뉴별·날짜별 예측에 반영 (apply_store_events)
+
+매장 일정 반영 (#141)
+- 적용 순서: 휴무 → 행사 배율 → 단체 주문
+  1. 휴무(CLOSED): 그 날짜 모든 메뉴 예측 0. 휴무인 날의 행사·단체 주문은 무시하고
+     응답 warnings 에 EVENT_ON_CLOSED_DAY 경고를 넣는다 (사장님이 날짜를 잘못 넣었을 수 있음)
+  2. 행사(EVENT): 그 날짜·분류 메뉴 예측 × 배율. 같은 날·분류에 행사가 여러 개면 배율을 곱한다
+  3. 단체 주문(GROUP_ORDER): 그 날짜·분류에 +수량. 같은 날·분류에 여러 개면 수량을 더한다
+     - 분류 안 메뉴들에 그날 예측(행사 반영 후) 비율대로 나눈다
+     - 그 분류 메뉴들의 그날 예측이 모두 없거나 0 이면 판매 중인 메뉴들에 똑같이 나눈다
+- 품목의 forecast_qty(예측 재료 수요)는 일정 반영 후 값
+- explanation: 메뉴별 요인(menu:*)은 원래 예측 그대로 두고, 일정으로 바뀐 양은 일정마다
+  event:GROUP_ORDER / event:EVENT / event:CLOSED 요인으로 따로 넣는다
+  (event_type, event_date, category, menu_qty = 일정으로 더해지거나 빠진 메뉴 개수, effect = 재료량)
+- skipped_menus 는 "AI 예측이 없는 메뉴" 그대로 (단체 주문으로만 수요가 생긴 메뉴도 포함될 수 있음)
 
 초안
 - 매장당 대기(PENDING) 초안은 1개 (#79, DB 부분 유니크 인덱스로 보장)
@@ -37,7 +52,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import settings
-from app.models.enums import PRODUCT_UNIT_LABELS, DraftItemLogChangeType, ProductUnit
+from app.models.enums import PRODUCT_UNIT_LABELS, DraftItemLogChangeType, ProductUnit, StoreEventType
 from app.models.forecast import Forecast, ModelVersion
 from app.models.inventory import Inventory
 from app.models.menu import Menu
@@ -45,10 +60,12 @@ from app.models.order import Order, OrderItem
 from app.models.order_draft import OrderDraft, OrderDraftItem
 from app.models.order_draft_item_log import OrderDraftItemLog
 from app.models.product import Product
+from app.models.store_event import StoreEvent
 from app.schemas.common import format_quantity
 from app.services.dashboard_service import kst_start_utc, today_kst
 from app.services.order_draft_service import OrderDraftService
 from app.services.order_view import draft_views
+from app.services.store_event_service import StoreEventService
 
 QUANTITY_STEP = Decimal("0.001")
 TOP_MENU_FACTORS = 3  # explanation 에 메뉴별 기여를 몇 개까지 보여줄지
@@ -70,6 +87,126 @@ def _unit_label(product: Product) -> str:
 
 def _period_days(product: Product) -> int:
     return max(1, (product.lead_time or 0) + (product.order_cycle_days or 1))
+
+
+EVENT_ORDER = {StoreEventType.CLOSED: 0, StoreEventType.EVENT: 1, StoreEventType.GROUP_ORDER: 2}
+
+
+def apply_store_events(
+    menus: list[Menu], forecasts: dict, events: list[StoreEvent]
+) -> tuple[dict[int, dict[date, Decimal]], dict[int, list[tuple[date, tuple, Decimal]]]]:
+    """메뉴별·날짜별 예측에 매장 일정을 반영한다 (#141). 순서: 휴무 → 행사 배율 → 단체 주문.
+
+    반환
+    - daily:  {menu_id: {날짜: 일정 반영 후 예측 판매량}}
+    - deltas: {menu_id: [(날짜, 일정 키, 일정으로 바뀐 판매량)]}
+      일정 키 = (유형, 날짜, 분류, 배율 또는 단체 주문 총수량) — 품목 explanation 에서 일정별로 묶는 데 쓴다
+    """
+    daily: dict[int, dict[date, Decimal]] = {
+        m.id: {day: qty for day, (qty, _, _) in forecasts.get(m.id, {}).items()} for m in menus
+    }
+    deltas: dict[int, list[tuple[date, tuple, Decimal]]] = defaultdict(list)
+    by_category: dict[str, list[Menu]] = defaultdict(list)
+    for m in menus:
+        if m.category:
+            by_category[m.category].append(m)
+
+    # 1. 휴무: 그날 모든 메뉴 0
+    closed = sorted({e.event_date for e in events if e.event_type == StoreEventType.CLOSED})
+    for day in closed:
+        key = (StoreEventType.CLOSED, day, None, None)
+        for m in menus:
+            qty = daily[m.id].get(day)
+            if qty:
+                deltas[m.id].append((day, key, -qty))
+                daily[m.id][day] = Decimal("0")
+    closed_days = set(closed)
+
+    # 2. 행사: 같은 날·분류 배율은 곱한다
+    multipliers: dict[tuple[date, str], Decimal] = defaultdict(lambda: Decimal("1"))
+    for e in events:
+        if e.event_type == StoreEventType.EVENT and e.event_date not in closed_days:
+            multipliers[(e.event_date, e.category)] *= Decimal(e.multiplier)
+    for (day, category), rate in sorted(multipliers.items()):
+        key = (StoreEventType.EVENT, day, category, rate)
+        for m in by_category.get(category, []):
+            qty = daily[m.id].get(day)
+            if qty:
+                delta = qty * (rate - 1)
+                if delta:
+                    deltas[m.id].append((day, key, delta))
+                    daily[m.id][day] = qty + delta
+
+    # 3. 단체 주문: 같은 날·분류 수량은 더하고, 분류 안 메뉴에 예측 비율대로 (예측이 없으면 똑같이) 나눈다
+    group_orders: dict[tuple[date, str], Decimal] = defaultdict(Decimal)
+    for e in events:
+        if e.event_type == StoreEventType.GROUP_ORDER and e.event_date not in closed_days:
+            group_orders[(e.event_date, e.category)] += Decimal(e.quantity)
+    for (day, category), total in sorted(group_orders.items()):
+        members = by_category.get(category, [])
+        if not members:  # 그 분류 메뉴가 모두 삭제됨 → 반영할 곳 없음
+            continue
+        key = (StoreEventType.GROUP_ORDER, day, category, total)
+        weights = {m.id: daily[m.id].get(day, Decimal("0")) for m in members}
+        weight_sum = sum(weights.values(), Decimal("0"))
+        for m in members:
+            share = total * weights[m.id] / weight_sum if weight_sum > 0 else total / len(members)
+            if share:
+                deltas[m.id].append((day, key, share))
+                daily[m.id][day] = daily[m.id].get(day, Decimal("0")) + share
+    return daily, deltas
+
+
+def closed_day_warnings(events: list[StoreEvent]) -> list[dict]:
+    """휴무일에 단체 주문·행사가 같이 등록돼 있으면 경고 (#141). 계산은 휴무(0)로 한다."""
+    closed: dict[date, list[int]] = defaultdict(list)
+    for e in events:
+        if e.event_type == StoreEventType.CLOSED:
+            closed[e.event_date].append(e.id)
+    ignored: dict[date, list[StoreEvent]] = defaultdict(list)
+    for e in events:
+        if e.event_type != StoreEventType.CLOSED and e.event_date in closed:
+            ignored[e.event_date].append(e)
+
+    warnings = []
+    for day in sorted(ignored):
+        group = sum(1 for e in ignored[day] if e.event_type == StoreEventType.GROUP_ORDER)
+        event = sum(1 for e in ignored[day] if e.event_type == StoreEventType.EVENT)
+        parts = ([f"단체 주문 {group}건"] if group else []) + ([f"행사 {event}건"] if event else [])
+        warnings.append({
+            "code": "EVENT_ON_CLOSED_DAY",
+            "message": (
+                f"{day.month}/{day.day} 휴무일에 {'·'.join(parts)}이 함께 등록돼 있어 "
+                "휴무(판매 0)로 계산했습니다. 날짜를 확인해 주세요."
+            ),
+            "event_date": day.isoformat(),
+            "event_ids": sorted(closed[day] + [e.id for e in ignored[day]]),
+        })
+    return warnings
+
+
+def _event_factor(key: tuple, menu_qty: Decimal, amount: Decimal) -> dict:
+    """일정 하나가 품목 수요에 준 영향 → explanation 요인 (#141)."""
+    event_type, day, category, value = key
+    menu_qty = menu_qty.quantize(QUANTITY_STEP)  # 똑같이 나눈 단체 주문(10 ÷ 3 등)도 소수 셋째 자리까지
+    when = f"{day.month}/{day.day}"
+    sign = "+" if menu_qty >= 0 else "−"
+    change = f"{sign}{format_quantity(abs(menu_qty))}개"
+    if event_type == StoreEventType.CLOSED:
+        label = f"{when} 휴무 (예측 {format_quantity(abs(menu_qty))}개 제외)"
+    elif event_type == StoreEventType.EVENT:
+        label = f"{when} 행사 ×{format_quantity(value)} ({category}) {change}"
+    else:
+        label = f"{when} 단체 주문 {format_quantity(value)}개 ({category}) 중 {change} 반영"
+    return {
+        "feature": f"event:{event_type.value}",
+        "label": label,
+        "effect": float(amount),
+        "event_type": event_type.value,
+        "event_date": day.isoformat(),
+        "category": category,
+        "menu_qty": float(menu_qty),
+    }
 
 
 def _model_info(models: set[tuple[str, str, str]]) -> dict | None:
@@ -112,8 +249,8 @@ class DraftGenerationService:
         return result
 
     @staticmethod
-    def calculate(db: Session, store_id: int, today: date) -> tuple[list[dict], list[dict]]:
-        """(초안에 넣을 품목 목록, 예측 없어서 건너뛴 메뉴 목록) 을 계산한다. DB 는 바꾸지 않는다."""
+    def calculate(db: Session, store_id: int, today: date) -> tuple[list[dict], list[dict], list[dict]]:
+        """(초안에 넣을 품목 목록, 예측 없어서 건너뛴 메뉴 목록, 경고 목록) 을 계산한다. DB 는 바꾸지 않는다."""
         products = {
             p.id: p
             for p in db.query(Product).filter(Product.store_id == store_id, Product.is_active.is_(True)).all()
@@ -132,30 +269,48 @@ class DraftGenerationService:
         forecasts = DraftGenerationService._load_forecasts(db, store_id, [m.id for m in menus], today, end)
         skipped_menus = [{"menu_id": m.id, "menu_name": m.name} for m in menus if not forecasts.get(m.id)]
 
+        # 1-1. 매장 일정 반영 (#141): 휴무 → 행사 배율 → 단체 주문
+        events = StoreEventService.get_events_in_period(db, store_id, today, end)
+        daily, event_deltas = apply_store_events(menus, forecasts, events)
+        warnings = closed_day_warnings(events)
+
         # 2. 품목별 예측 재료 수요 (+ 메뉴별 기여, 콜드 스타트 여부)
         demand: dict[int, Decimal] = defaultdict(Decimal)
         contributions: dict[int, list[tuple[str, Decimal, Decimal]]] = defaultdict(list)  # (메뉴명, 예측 판매량, 재료량)
         cold_start: set[int] = set()
         used_models: dict[int, set[tuple[str, str, str]]] = defaultdict(set)  # 품목별 실제로 쓴 모델 (#119)
+        # 품목별 일정 영향 {일정 키: [메뉴 개수 변화, 재료량 변화]} (#141)
+        event_effects: dict[int, dict[tuple, list[Decimal]]] = defaultdict(dict)
         for menu in menus:
-            menu_forecast = forecasts.get(menu.id)
-            if not menu_forecast:
+            menu_daily = daily.get(menu.id)
+            if not menu_daily:
                 continue
+            base = forecasts.get(menu.id, {})  # 원래 AI 예측 (일정 반영 전)
             for recipe in menu.recipe:
                 product = products.get(recipe.product_id)
                 if product is None:  # 삭제된 품목
                     continue
+                per_unit = Decimal(recipe.quantity)
                 last_day = today + timedelta(days=_period_days(product) - 1)
-                in_period = [(qty, cold, model) for day, (qty, cold, model) in menu_forecast.items() if day <= last_day]
-                if not in_period:
+                days = [day for day in menu_daily if day <= last_day]
+                if not days:
                     continue
-                menu_qty = sum((qty for qty, _, _ in in_period), Decimal("0"))
-                amount = menu_qty * Decimal(recipe.quantity)
-                demand[product.id] += amount
-                contributions[product.id].append((menu.name, menu_qty, amount))
-                if any(cold for _, cold, _ in in_period):
-                    cold_start.add(product.id)
-                used_models[product.id].update(model for _, _, model in in_period)
+                # 수요는 일정 반영 후 값
+                demand[product.id] += sum((menu_daily[day] for day in days), Decimal("0")) * per_unit
+                # explanation 의 메뉴 요인은 원래 예측
+                base_days = [day for day in days if day in base]
+                if base_days:
+                    base_qty = sum((base[day][0] for day in base_days), Decimal("0"))
+                    contributions[product.id].append((menu.name, base_qty, base_qty * per_unit))
+                    if any(base[day][1] for day in base_days):
+                        cold_start.add(product.id)
+                    used_models[product.id].update(base[day][2] for day in base_days)
+                # 일정으로 바뀐 양은 일정별로 모은다
+                for day, key, delta in event_deltas.get(menu.id, []):
+                    if day <= last_day:
+                        effect = event_effects[product.id].setdefault(key, [Decimal("0"), Decimal("0")])
+                        effect[0] += delta
+                        effect[1] += delta * per_unit
 
         # 3. 현재 재고 · 입고 예정
         current = {
@@ -202,6 +357,9 @@ class DraftGenerationService:
                     "label": f"그 밖의 메뉴 {len(rest)}개",
                     "effect": float(sum((a for _, _, a in rest), Decimal("0"))),
                 })
+            for key in sorted(event_effects.get(pid, {}), key=lambda k: (k[1], EVENT_ORDER[k[0]], k[2] or "")):
+                menu_qty, amount = event_effects[pid][key]
+                factors.append(_event_factor(key, menu_qty, amount))
             factors.append({"feature": "safety_stock", "label": f"안전재고 {format_quantity(safety)}{unit}", "effect": float(safety)})
             factors.append({"feature": "current_stock", "label": f"현재 재고 {format_quantity(stock)}{unit}", "effect": -float(stock)})
             if coming:
@@ -223,7 +381,7 @@ class DraftGenerationService:
                     "model": _model_info(used_models.get(pid, set())),
                 },
             })
-        return items, skipped_menus
+        return items, skipped_menus, warnings
 
     @staticmethod
     def generate(db: Session, store_id: int, today: date | None = None) -> dict:
@@ -239,7 +397,7 @@ class DraftGenerationService:
 
     @staticmethod
     def _generate(db: Session, store_id: int, today: date) -> dict:
-        items, skipped_menus = DraftGenerationService.calculate(db, store_id, today)
+        items, skipped_menus, warnings = DraftGenerationService.calculate(db, store_id, today)
         today_start = kst_start_utc(today)
 
         draft = (
@@ -264,6 +422,8 @@ class DraftGenerationService:
             message = "부족한 재료가 없어 초안을 만들지 않았습니다."
             if expired_ids:
                 message += f" 이전 날짜 대기 초안 {len(expired_ids)}개를 만료 처리했습니다."
+            if warnings:
+                message += f" 확인이 필요한 일정이 {len(warnings)}건 있습니다."
             return {
                 "message": message,
                 "created": False,
@@ -271,6 +431,7 @@ class DraftGenerationService:
                 "skipped_menus": skipped_menus,
                 "reset_item_ids": [],
                 "expired_draft_ids": expired_ids,
+                "warnings": warnings,
             }
 
         created = draft is None
@@ -317,6 +478,8 @@ class DraftGenerationService:
             message += f" 추천 수량이 바뀌어 수정한 수량을 초기화한 품목이 {len(reset_items)}개 있습니다."
         if expired_ids:
             message += f" 이전 날짜 대기 초안 {len(expired_ids)}개를 만료 처리했습니다."
+        if warnings:
+            message += f" 확인이 필요한 일정이 {len(warnings)}건 있습니다."
         return {
             "message": message,
             "created": created,
@@ -324,6 +487,7 @@ class DraftGenerationService:
             "skipped_menus": skipped_menus,
             "reset_item_ids": sorted(item.id for item in reset_items),
             "expired_draft_ids": expired_ids,
+            "warnings": warnings,
         }
 
     @staticmethod
