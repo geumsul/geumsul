@@ -45,7 +45,7 @@ docker compose exec server alembic upgrade head   # DB 테이블 최신화
 
 ## EC2 테스트 서버
 
-EC2에서는 DB 컨테이너 대신 **AWS RDS**를 씁니다. `docker-compose.ec2.yml`을 겹쳐서 실행하면 db 컨테이너는 뜨지 않고, server가 RDS에 SSL(`sslmode=require`)로 연결합니다. (Docker Compose 2.24.4 이상 필요: `docker compose version`으로 확인)
+EC2에서는 DB 컨테이너 대신 **AWS RDS**를 씁니다. `docker-compose.ec2.yml`을 겹쳐서 실행하면 db 컨테이너는 뜨지 않고, server가 RDS에 SSL(`sslmode=require`)로 연결합니다. (Docker Compose 2.24 이상 필요: `docker compose version`으로 확인)
 
 ### 1. 비밀값 파일 만들기 (EC2에서 처음 1번)
 
@@ -75,10 +75,10 @@ docker compose -f docker-compose.yml -f docker-compose.ec2.yml exec server alemb
 - 위 과정(pull → build → 마이그레이션 → 재기동 → 헬스 체크)을 한 번에: `bash scripts/deploy_ec2.sh` ([사용법](docs/deploy-ec2.md))
 - 매일 06:00 KST AI 예측·초안 자동 생성, 시연용 수동 실행: `bash scripts/run_daily_forecast.sh` ([설정·사용법](docs/deploy-ec2.md#매일-예측초안-자동-생성-scriptsrun_daily_forecastsh-149))
 - `RDS_DATABASE_URL`이 없으면 실행되지 않고 에러로 멈춥니다.
-- HTTPS (#153): Caddy가 80·443을 받아 프론트와 `/api`(server)로 나눠 보내고, 인증서를 자동 발급·갱신합니다 ([설정·확인](docs/deploy-ec2.md#https-caddy-153)). 프론트는 같은 주소의 `/api`를 부릅니다 (`.env`의 `FRONTEND_API_URL`은 지우는 게 기본)
-- 프론트: https://orderfit.duckdns.org / API 문서: https://orderfit.duckdns.org/docs (비상용 http://43.202.249.225, 암호화 안 됨)
-- `server/.env`의 `CORS_ORIGINS`에 `https://orderfit.duckdns.org`, `http://43.202.249.225`를 넣어 둡니다 (같은 주소 호출이라 필수는 아님)
-- EC2 보안그룹 인바운드: 80, 443(TCP·UDP)을 엽니다. 8000은 닫습니다 (server는 EC2 안에서만 열림)
+- 프론트가 부를 API 주소는 기본값 `http://43.202.249.225:8000`으로 빌드됩니다. 바꾸려면 `.env`에 `FRONTEND_API_URL=...`을 추가합니다.
+- 프론트: http://43.202.249.225 / API: http://43.202.249.225:8000/docs
+- `server/.env`의 `CORS_ORIGINS`에 `http://43.202.249.225`가 있어야 합니다.
+- EC2 보안그룹 인바운드에 80, 8000 포트가 열려 있어야 합니다.
 - RDS 보안그룹 인바운드에 5432 포트를 **EC2 보안그룹에서만** 허용해야 합니다.
 
 ## 핵심 AI 기술
