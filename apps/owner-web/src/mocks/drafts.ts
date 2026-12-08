@@ -33,11 +33,14 @@ const pastItems = (count: number, scale: number): DraftItem[] =>
     return { ...item, recommended: qty, final: qty };
   });
 
+/** 초안에 쓴 예측 모델 (#119). 예전 초안(1·2번)은 모델 정보 없음 → "-" */
+const LGBM = { name: 'menu_demand_lgbm_global', version: '2026.12.04', algorithm: 'lightgbm' };
+
 const drafts: DraftDetail[] = [
-  { id: 4, targetDate: day(1), createdAt: at(0, 6, 0), status: 'pending', items: todayItems, itemCount: 0, amount: 0 },
-  { id: 3, targetDate: day(0), createdAt: at(-1, 6, 0), status: 'approved', items: pastItems(4, 0.9), itemCount: 0, amount: 0 },
-  { id: 2, targetDate: day(-1), createdAt: at(-2, 6, 0), status: 'approved', items: pastItems(5, 1.1), itemCount: 0, amount: 0 },
-  { id: 1, targetDate: day(-2), createdAt: at(-3, 6, 0), status: 'rejected', items: pastItems(3, 0.8), itemCount: 0, amount: 0 },
+  { id: 4, targetDate: day(1), createdAt: at(0, 6, 0), status: 'pending', items: todayItems, itemCount: 0, amount: 0, model: LGBM },
+  { id: 3, targetDate: day(0), createdAt: at(-1, 6, 0), status: 'approved', items: pastItems(4, 0.9), itemCount: 0, amount: 0, model: LGBM },
+  { id: 2, targetDate: day(-1), createdAt: at(-2, 6, 0), status: 'approved', items: pastItems(5, 1.1), itemCount: 0, amount: 0, model: null },
+  { id: 1, targetDate: day(-2), createdAt: at(-3, 6, 0), status: 'rejected', items: pastItems(3, 0.8), itemCount: 0, amount: 0, model: null },
 ];
 
 /**
@@ -53,6 +56,9 @@ function withTotals(draft: DraftDetail): DraftDetail {
   };
 }
 
+// 승인 안 하고 날짜가 지나 만료된 초안 (서버 EXPIRED, #79/#130)
+drafts.push({ id: 0, targetDate: day(-3), createdAt: at(-4, 6, 0), status: 'expired', items: pastItems(4, 1.0).map((item) => ({ ...item, adjustmentReset: false, previousAdjusted: null })), itemCount: 0, amount: 0 });
+
 const toSummary = ({ items, ...summary }: DraftDetail): DraftSummary => ({ ...summary, resetCount: items.filter((item) => item.adjustmentReset).length });
 
 function findDraft(id: number) {
@@ -60,6 +66,9 @@ function findDraft(id: number) {
   if (!draft) throw new Error('초안을 찾을 수 없어요.');
   return draft;
 }
+
+/** 만료 초안 승인·반려·수정 때 서버 409 detail 문구 */
+const EXPIRED_MESSAGE = '날짜가 지나 만료된 초안입니다. 새 초안을 만들어 주세요.';
 
 /** 지금 시각 (mock 생성 시각용) */
 const nowAt = () => { const now = new Date(); return at(0, now.getHours(), now.getMinutes()); };
@@ -74,6 +83,8 @@ export const draftsMock = {
    */
   generate: (empty: boolean): DraftGenerateResult => {
     if (empty) return { message: '부족한 재료가 없어 새로 만들 초안이 없습니다.', created: false, draftId: null, skippedMenus: [], resetCount: 0 };
+    // 서버처럼 이전 날짜의 대기 초안은 만료 (#79/#130)
+    drafts.forEach((draft) => { if (draft.status === 'pending' && draft.createdAt.slice(0, 10) < day(0)) draft.status = 'expired'; });
     const today = drafts.find((draft) => draft.status === 'pending' && draft.createdAt.slice(0, 10) === day(0));
     if (today) {
       let resetCount = 0;
@@ -85,11 +96,12 @@ export const draftsMock = {
         return { ...item, recommended, final: recommended, adjustmentReset: edited, previousAdjusted: edited ? item.final : null };
       });
       today.createdAt = nowAt();
+      today.model = LGBM; // 다시 만들면 모델 정보가 채워짐
       return { message: '오늘 대기 중인 초안을 새 예측으로 갱신했습니다.', created: false, draftId: today.id, skippedMenus: SKIPPED_MENUS, resetCount };
     }
     const draft: DraftDetail = {
       id: Math.max(0, ...drafts.map((entry) => entry.id)) + 1, targetDate: day(1), createdAt: nowAt(), status: 'pending',
-      items: todayItems.map((item) => ({ ...item, final: item.recommended, adjustmentReset: false, previousAdjusted: null })), itemCount: 0, amount: 0,
+      items: todayItems.map((item) => ({ ...item, final: item.recommended, adjustmentReset: false, previousAdjusted: null })), itemCount: 0, amount: 0, model: LGBM,
     };
     drafts.unshift(draft);
     return { message: '새 발주 초안을 만들었습니다.', created: true, draftId: draft.id, skippedMenus: SKIPPED_MENUS, resetCount: 0 };
@@ -98,12 +110,14 @@ export const draftsMock = {
   get: (id: number) => withTotals(findDraft(id)),
   updateItem: (draftId: number, itemId: number, final: number) => {
     const draft = findDraft(draftId);
+    if (draft.status === 'expired') throw new Error(EXPIRED_MESSAGE);
     // 다시 고치면(되돌리기 포함) 초기화 안내는 끝 (서버도 수정하면 adjustment_reset 꺼짐)
     draft.items = draft.items.map((item) => (item.id === itemId ? { ...item, final, adjustmentReset: false, previousAdjusted: null } : item));
     return withTotals(draft);
   },
   setStatus: (id: number, status: DraftStatus) => {
     const draft = findDraft(id);
+    if (draft.status === 'expired') throw new Error(EXPIRED_MESSAGE);
     draft.status = status;
     return withTotals(draft);
   },

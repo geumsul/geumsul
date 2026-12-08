@@ -73,6 +73,7 @@ docker compose -f docker-compose.yml -f docker-compose.ec2.yml exec server alemb
 ```
 
 - 위 과정(pull → build → 마이그레이션 → 재기동 → 헬스 체크)을 한 번에: `bash scripts/deploy_ec2.sh` ([사용법](docs/deploy-ec2.md))
+- 매일 06:00 KST AI 예측·초안 자동 생성, 시연용 수동 실행: `bash scripts/run_daily_forecast.sh` ([설정·사용법](docs/deploy-ec2.md#매일-예측초안-자동-생성-scriptsrun_daily_forecastsh-149))
 - `RDS_DATABASE_URL`이 없으면 실행되지 않고 에러로 멈춥니다.
 - 프론트가 부를 API 주소는 기본값 `http://43.202.249.225:8000`으로 빌드됩니다. 바꾸려면 `.env`에 `FRONTEND_API_URL=...`을 추가합니다.
 - 프론트: http://43.202.249.225 / API: http://43.202.249.225:8000/docs

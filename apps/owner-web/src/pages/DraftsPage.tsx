@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react';
-import { draftsApi, suppliersApi } from '../api';
-import type { DraftDetail, DraftGenerateResult, DraftItem, DraftStatus, Supplier } from '../types';
+import { draftsApi, modelVersionsApi, suppliersApi } from '../api';
+import type { DraftDetail, DraftGenerateResult, DraftItem, DraftModel, DraftStatus, Supplier } from '../types';
 import { useAsync } from '../hooks/useAsync';
 import { formatDate, formatDayOfMonth, formatRelative, formatWeekday, formatWon, localDateString } from '../utils/format';
 
@@ -46,6 +46,27 @@ function GeneratedNotice({ result, onClose }: { result: DraftGenerateResult; onC
         {result.skippedMenus.length > 0 && <p className="skipped-menus">예측이 없어 계산에서 빠진 메뉴: {result.skippedMenus.join(', ')}</p>}
       </div>
       <button type="button" onClick={onClose} aria-label="안내 닫기"><Icon name="close" size={15} /></button>
+    </div>
+  );
+}
+
+/** 예측 모델 화면 이름 (#122). 모르는 모델은 서버 이름 그대로 */
+const DRAFT_MODEL_LABELS: Record<string, string> = { menu_demand_lgbm_global: '글로벌 LightGBM', menu_demand: 'Prophet (기준선)' };
+
+/**
+ * 초안에 쓴 예측 모델 + 평균 오차(WAPE) (#122, 예전 "예측 신뢰도 %" 자리)
+ * 모델은 초안 응답(model_name, #119), 오차는 GET /model-versions?name= 의 활성 버전 metrics.wape (#107)
+ * 모델 없으면 둘 다 "-", 오차만 없으면(#112 적재 전, 조회 실패) 오차만 "-"
+ */
+function DraftModelInfo({ model }: { model: DraftModel | null | undefined }) {
+  const name = model?.name ?? null;
+  const wape = useAsync(() => (name ? modelVersionsApi.activeWape(name) : Promise.resolve(null)), [name]);
+  const wapeText = !name || wape.error ? '-' : !wape.loaded ? '확인 중' : wape.data === null ? '-' : `${(wape.data * 100).toFixed(1)}%`;
+  return (
+    <div className="draft-model-info">
+      <small>예측 모델</small>
+      <p><strong>{name ? DRAFT_MODEL_LABELS[name] ?? name : '-'}</strong><i>·</i>평균 오차 <b>{wapeText}</b></p>
+      <span>{name ? '평균 오차: 예측이 실제 판매량에서 평균적으로 몇 % 빗나갔는지' : '모델 정보가 없는 초안이에요.'}</span>
     </div>
   );
 }
@@ -153,7 +174,7 @@ function DraftDetailView({ draftId, generated, onBack, onChanged }: { draftId: n
               <DraftStatusBadge status={current.status} />
             </div>
             {generatedNotice && <GeneratedNotice result={generatedNotice} onClose={() => setGeneratedNotice(null)} />}
-            <div className="draft-ai-notice"><span><Icon name="sparkle" size={20} /></span><div><strong>예상 수요를 분석한 발주 초안이에요</strong><p>판매 추세·요일과 현재 재고를 함께 분석했습니다. 최종 수량을 확인하고 승인해주세요.</p></div></div>
+            <div className="draft-ai-notice"><span><Icon name="sparkle" size={20} /></span><div><strong>예상 수요를 분석한 발주 초안이에요</strong><p>판매 추세·요일과 현재 재고를 함께 분석했습니다. 최종 수량을 확인하고 승인해주세요.</p></div><DraftModelInfo model={current.model} /></div>
             {resetItems.length > 0 && (
               <div className="draft-reset-notice" role="status">
                 <Icon name="refresh" size={18} />
@@ -232,10 +253,13 @@ function DraftDetailView({ draftId, generated, onBack, onChanged }: { draftId: n
             </section>
             <div className="draft-bottom-bar">
               {error && <p className="form-error"><Icon name="alert" size={16} />{error}</p>}
-              <div className="draft-total-info"><span>총 예상 발주 금액<small>{blocked ? `거래처 미지정 품목 ${unassigned.length}개를 먼저 지정해주세요` : changedCount > 0 ? `${changedCount}개 품목 수량 변경됨` : '모든 추천 수량을 확인해주세요'}</small></span><strong>{formatWon(total)} {total !== null && <small>원</small>}</strong></div>
+              <div className="draft-total-info"><span>총 예상 발주 금액<small>{current.status === 'expired' ? '만료된 초안은 수정·승인할 수 없어요' : blocked ? `거래처 미지정 품목 ${unassigned.length}개를 먼저 지정해주세요` : changedCount > 0 ? `${changedCount}개 품목 수량 변경됨` : '모든 추천 수량을 확인해주세요'}</small></span><strong>{formatWon(total)} {total !== null && <small>원</small>}</strong></div>
               {editable
                 ? <div className="draft-decision-buttons"><button disabled={saving || reverting !== null} onClick={() => void decide(current, 'rejected')}>반려</button><button disabled={saving || current.items.length === 0 || blocked || assigning !== null || reverting !== null} title={blocked ? '거래처 미지정 품목을 먼저 지정해주세요' : undefined} onClick={() => void decide(current, 'approved')}><Icon name="check" size={18} /> {saving ? '처리 중...' : '승인하고 발주하기'}</button></div>
-                : <div className="decision-complete"><Icon name={current.status === 'approved' ? 'check' : 'alert'} size={19} /><span>이 초안은 <strong>{DRAFT_STATUS_LABEL[current.status]}</strong> 처리되었습니다.</span></div>}
+                : current.status === 'expired'
+                  // 만료: 승인·반려·수량 수정 불가 (서버도 409). 새 초안 만들라고 안내
+                  ? <div className="decision-complete expired"><Icon name="alert" size={19} /><span>날짜가 지나 <strong>만료</strong>된 초안이에요. 새 초안을 만들어 주세요.</span></div>
+                  : <div className="decision-complete"><Icon name={current.status === 'approved' ? 'check' : 'alert'} size={19} /><span>이 초안은 <strong>{DRAFT_STATUS_LABEL[current.status]}</strong> 처리되었습니다.</span></div>}
             </div>
           </>;
         }}
@@ -245,14 +269,13 @@ function DraftDetailView({ draftId, generated, onBack, onChanged }: { draftId: n
   );
 }
 
-// 만료(expired)는 MVP에서 안 보여줌
-const FILTERS = ['all', 'pending', 'approved', 'rejected'] as const;
+const FILTERS = ['all', 'pending', 'approved', 'rejected', 'expired'] as const;
 type Filter = (typeof FILTERS)[number];
 
 /** 발주 초안 목록. 카드 누르면 상세로 바뀜 */
 export function DraftsPage({ onChanged }: { onChanged?: () => void }) {
   // 만료된 초안은 목록에서 뺌
-  const drafts = useAsync(async () => (await draftsApi.list()).filter((draft) => draft.status !== 'expired'), []);
+  const drafts = useAsync(() => draftsApi.list(), []); // 만료 초안도 보여줌 (#79/#130)
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
   // AI 초안 새로 만들기 (#93)
@@ -298,7 +321,7 @@ export function DraftsPage({ onChanged }: { onChanged?: () => void }) {
 
   return (
     <div className="content drafts-page">
-      <PageHeading title="발주 초안" description="AI가 매일 준비한 발주 수량을 확인하고 승인하세요." action={generateButton} />
+      <PageHeading title="발주 초안" description="매일 오전 6시에 AI가 만든 발주 수량을 확인하고 승인하세요." action={generateButton} />
       {generateNotice && (
         <div className={`draft-generate-result ${generateNotice.tone}`} role={generateNotice.tone === 'error' ? 'alert' : 'status'}>
           <Icon name={generateNotice.tone === 'error' ? 'alert' : 'check'} size={18} /><span>{generateNotice.text}</span>

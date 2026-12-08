@@ -1,0 +1,30 @@
+# apps/owner-web/ 코드(또는 이 워크플로 파일)가 바뀐 PR / push 마다 타입 검사 + 빌드 (#145)
+# server-ci 는 server/** 변경에만 돌기 때문에 따로 둔다
+name: owner-web-ci
+
+on:
+  push:
+    branches: [main, develop]
+    paths: ["apps/owner-web/**", ".github/workflows/owner-web-ci.yml"]
+  pull_request:
+    paths: ["apps/owner-web/**", ".github/workflows/owner-web-ci.yml"]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/owner-web
+    steps:
+      - uses: actions/checkout@v7
+      # package.json engines(>=22.12.0), Dockerfile(node:22-alpine)과 같은 Node 22
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/owner-web/package-lock.json
+      - run: npm ci
+      - name: 타입 검사 (tsc --noEmit)
+        run: npx tsc --noEmit
+      - name: 빌드 (vite build)
+        run: npx vite build

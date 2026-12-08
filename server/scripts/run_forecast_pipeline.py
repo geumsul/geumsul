@@ -12,6 +12,10 @@
     python -m scripts.run_forecast_pipeline --file forecast.csv --model-version 2026.12.03 --algorithm lightgbm
     python -m scripts.run_forecast_pipeline --server http://43.202.249.225:8000 --file forecast.json
 
+매일 자동 실행(scripts/run_daily_forecast.sh, #149)용: 끝에 결과를 JSON 한 줄로 출력
+    python -m scripts.run_forecast_pipeline --file forecast.json --print-summary-json
+    → 마지막 줄 "SUMMARY_JSON {"inserted": 42, "updated": 0, "draft_id": 7, "created": true, "item_count": 5, ...}"
+
 데모 매장 메뉴 기준 더미 예측 파일 만들기 (오늘부터 N일, 시드 판매량 × 요일 배수)
     python -m scripts.run_forecast_pipeline --make-dummy forecast_dummy.json --days 7
 
@@ -261,6 +265,10 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--algorithm", default="unknown", help="CSV 일 때 알고리즘 (예: prophet, lightgbm)")
     parser.add_argument("--make-dummy", metavar="PATH", help="적재 대신 데모 매장 메뉴 기준 더미 예측 JSON 을 만든다")
     parser.add_argument("--days", type=int, default=7, help="더미 예측 일수 (기본 7)")
+    parser.add_argument(
+        "--print-summary-json", action="store_true",
+        help='성공하면 마지막 줄에 "SUMMARY_JSON {...}" 출력 (run_daily_forecast.sh 가 읽음, #149)',
+    )
     args = parser.parse_args(argv)
     if not args.make_dummy and not args.file:
         parser.error("--file 또는 --make-dummy 중 하나는 필요합니다.")
@@ -273,16 +281,18 @@ def main(argv: Optional[list[str]] = None, client: Optional[httpx.Client] = None
     args = parse_args(argv)
     try:
         if client is not None:
-            run(args, client)
+            summary = run(args, client)
         else:
             with httpx.Client(base_url=args.server.rstrip("/"), timeout=60) as http:
-                run(args, http)
+                summary = run(args, http)
     except PipelineError as e:
         print(f"실패 {e}", file=sys.stderr)
         return 1
     except httpx.HTTPError as e:
         print(f"실패 [연결] 서버({args.server})에 연결할 수 없습니다: {type(e).__name__}", file=sys.stderr)
         return 1
+    if args.print_summary_json:
+        print("SUMMARY_JSON " + json.dumps(summary, ensure_ascii=False))
     return 0
 
 

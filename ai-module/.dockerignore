@@ -1,0 +1,23 @@
+# ai-batch 이미지에 넣지 않을 것 (#149)
+# 실행 중 만드는 데이터는 이미지 대신 공유 볼륨(forecast-data)에 둔다
+data/raw/
+data/processed/
+data/simulated/
+models/*.pkl
+notebooks/
+reports/eda/
+
+# Python 캐시 / 가상환경
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+
+# 도커 설정 자체
+Dockerfile
+.dockerignore
