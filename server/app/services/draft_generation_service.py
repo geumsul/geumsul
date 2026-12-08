@@ -28,6 +28,14 @@
 - explanation: 메뉴별 요인(menu:*)은 원래 예측 그대로 두고, 일정으로 바뀐 양은 일정마다
   event:GROUP_ORDER / event:EVENT / event:CLOSED 요인으로 따로 넣는다
   (event_type, event_date, category, menu_qty = 일정으로 더해지거나 빠진 메뉴 개수, effect = 재료량)
+- 등록했지만 이번 초안에 반영되지 않은 일정은 warnings 에 EVENT_NOT_APPLIED 경고를 넣는다 (#155 후속)
+  - NO_MENU: 그 분류에 판매 중인 메뉴가 없음 (등록 후 메뉴를 삭제함) — 일정마다 1건
+  - NO_FORECAST: 행사인데 그날 그 분류 메뉴의 AI 예측이 없거나 0 (배율을 곱할 값이 없음) — 일정마다 1건
+    (단체 주문은 예측이 없어도 똑같이 나눠서 반영하므로 해당 없음)
+  - OUT_OF_PERIOD: 어느 품목의 초안 기간에도 들어가지 않는 일정
+    = 가장 긴 품목 기간(오늘 ~ 오늘 + lead_time + order_cycle_days − 1) 뒤 — 일정마다 1건, 다음 초안부터 반영됨
+  - 경고마다 event_date, event_ids, 이유를 알 수 있는 message 를 넣는다
+  - 휴무일과 겹친 일정은 EVENT_ON_CLOSED_DAY 로만 알린다 (중복 경고 안 함)
 - skipped_menus 는 "AI 예측이 없는 메뉴" 그대로 (단체 주문으로만 수요가 생긴 메뉴도 포함될 수 있음)
 
 초안
@@ -185,6 +193,69 @@ def closed_day_warnings(events: list[StoreEvent]) -> list[dict]:
     return warnings
 
 
+def _event_text(e: StoreEvent) -> str:
+    """경고 문장용 일정 이름. 예) 12/10 행사 ×1.5 (커피)"""
+    when = f"{e.event_date.month}/{e.event_date.day}"
+    if e.event_type == StoreEventType.EVENT:
+        return f"{when} 행사 ×{format_quantity(e.multiplier)} ({e.category})"
+    return f"{when} 단체 주문 {format_quantity(e.quantity)}개 ({e.category})"
+
+
+def not_applied_warnings(
+    menus: list[Menu], forecasts: dict, events: list[StoreEvent], later_events: list[StoreEvent],
+    today: date, end: date,
+) -> list[dict]:
+    """등록했지만 이번 초안에 반영되지 않은 일정 → EVENT_NOT_APPLIED 경고 (일정마다 1건, #155 후속).
+
+    events: 이번 초안 기간(today ~ end) 일정 / later_events: end 뒤 일정
+    end 는 가장 긴 품목 기간의 마지막 날이라, end 뒤 일정은 어느 품목 기간에도 들어가지 않는다
+    """
+    closed_days = {e.event_date for e in events if e.event_type == StoreEventType.CLOSED}
+    by_category: dict[str, list[Menu]] = defaultdict(list)
+    for m in menus:
+        if m.category:
+            by_category[m.category].append(m)
+
+    warnings = []
+    for e in events:
+        if e.event_type == StoreEventType.CLOSED or e.event_date in closed_days:
+            continue  # 휴무 겹침은 EVENT_ON_CLOSED_DAY 경고로 알림
+        members = by_category.get(e.category, [])
+        if not members:
+            reason = "NO_MENU"
+            detail = f"판매 중인 '{e.category}' 메뉴가 없어"
+        elif e.event_type == StoreEventType.EVENT and not any(
+            forecasts.get(m.id, {}).get(e.event_date, (Decimal("0"),))[0] for m in members
+        ):
+            reason = "NO_FORECAST"
+            detail = f"그날 '{e.category}' 메뉴의 AI 예측이 없어"
+        else:
+            continue
+        warnings.append({
+            "code": "EVENT_NOT_APPLIED",
+            "reason": reason,
+            "message": f"{detail} {_event_text(e)} 일정이 이번 초안에 반영되지 않았습니다.",
+            "event_date": e.event_date.isoformat(),
+            "event_ids": [e.id],
+        })
+
+    period = f"{today.month}/{today.day}~{end.month}/{end.day}"
+    for e in later_events:
+        if e.event_type == StoreEventType.CLOSED:
+            continue  # 휴무는 예측을 줄이기만 하므로 반영 안 돼도 알릴 필요 없음
+        warnings.append({
+            "code": "EVENT_NOT_APPLIED",
+            "reason": "OUT_OF_PERIOD",
+            "message": (
+                f"{_event_text(e)} 일정은 이번 초안 기간({period}) 밖이라 반영되지 않았습니다. "
+                "날짜가 가까워지면 다음 초안에 반영됩니다."
+            ),
+            "event_date": e.event_date.isoformat(),
+            "event_ids": [e.id],
+        })
+    return warnings
+
+
 def _event_factor(key: tuple, menu_qty: Decimal, amount: Decimal) -> dict:
     """일정 하나가 품목 수요에 준 영향 → explanation 요인 (#141)."""
     event_type, day, category, value = key
@@ -272,7 +343,10 @@ class DraftGenerationService:
         # 1-1. 매장 일정 반영 (#141): 휴무 → 행사 배율 → 단체 주문
         events = StoreEventService.get_events_in_period(db, store_id, today, end)
         daily, event_deltas = apply_store_events(menus, forecasts, events)
-        warnings = closed_day_warnings(events)
+        later_events = StoreEventService.get_events(db, store_id, end + timedelta(days=1), None)
+        warnings = closed_day_warnings(events) + not_applied_warnings(
+            menus, forecasts, events, later_events, today, end
+        )
 
         # 2. 품목별 예측 재료 수요 (+ 메뉴별 기여, 콜드 스타트 여부)
         demand: dict[int, Decimal] = defaultdict(Decimal)

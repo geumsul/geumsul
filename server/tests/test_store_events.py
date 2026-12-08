@@ -136,7 +136,9 @@ def test_group_order_is_split_by_forecast_ratio(client):
     add_forecasts(store_id, latte, mv, {2: 10})
     create_event(client, headers, event_date=day(2), event_type="GROUP_ORDER", category="커피", quantity=40)
 
-    items = items_by_product(generate(client, headers))
+    body = generate(client, headers)
+    assert body["warnings"] == []  # 모두 반영됨
+    items = items_by_product(body)
     # 2일째 커피 예측 30:10 → 단체 40 을 30:10 으로 나눔 (아메리카노 +30, 라떼 +10)
     # 원두: 원래 (40 + 10) × 18 = 900, 단체 (30 + 10) × 18 = 720 → 1620
     assert items[bean]["forecast_qty"] == 1620
@@ -230,6 +232,60 @@ def test_events_outside_period_or_other_store_are_ignored(client):
     other, *_ = setup_cafe(client, email="other@geumsul.com")
     create_event(client, other, event_date=day(0), event_type="CLOSED")  # 다른 매장 휴무
 
-    item = items_by_product(generate(client, headers))[bean]
+    body = generate(client, headers)
+    item = items_by_product(body)[bean]
     assert item["forecast_qty"] == 180
     assert event_factors(item) == []
+    [warning] = body["warnings"]  # 기간 밖 일정은 알려 줌, 다른 매장 일정은 안 보임
+    assert warning["reason"] == "OUT_OF_PERIOD" and warning["event_date"] == day(5)
+
+
+# ---------- 반영 안 된 일정 경고 (#155 후속) ----------
+
+def test_event_without_forecast_warns_not_applied(client):
+    headers, store_id, bean, milk, americano, latte = setup_cafe(client)
+    add_forecasts(store_id, americano, model_version(), {0: 10})
+    event = create_event(client, headers, event_date=day(1), event_type="EVENT", category="커피", multiplier=2)
+
+    body = generate(client, headers)
+    assert items_by_product(body)[bean]["forecast_qty"] == 180  # 1일째 예측이 없어 배율을 곱할 값이 없음
+    [warning] = body["warnings"]
+    assert warning["code"] == "EVENT_NOT_APPLIED" and warning["reason"] == "NO_FORECAST"
+    assert warning["event_date"] == day(1) and warning["event_ids"] == [event["id"]]
+    assert "행사 ×2 (커피)" in warning["message"] and "반영되지 않았습니다" in warning["message"]
+    assert "확인이 필요한 일정이 1건" in body["message"]
+
+
+def test_group_order_without_forecast_is_applied_so_no_warning(client):
+    headers, store_id, bean, milk, americano, latte = setup_cafe(client)
+    create_event(client, headers, event_date=day(1), event_type="GROUP_ORDER", category="커피", quantity=10)
+
+    assert generate(client, headers)["warnings"] == []  # 예측이 없어도 똑같이 나눠서 반영
+
+
+def test_event_for_deleted_menus_warns_no_menu(client):
+    headers, store_id, bean, milk, americano, latte = setup_cafe(client)
+    group = create_event(client, headers, event_date=day(1), event_type="GROUP_ORDER", category="커피", quantity=10)
+    client.delete(f"/api/v1/menus/{americano}", headers=headers)
+    client.delete(f"/api/v1/menus/{latte}", headers=headers)
+
+    body = generate(client, headers)
+    assert body["draft"] is None  # 반영할 메뉴가 없어 만들 것도 없음
+    [warning] = body["warnings"]
+    assert warning["reason"] == "NO_MENU" and warning["event_ids"] == [group["id"]]
+    assert warning["event_date"] == day(1)
+    assert "단체 주문 10개 (커피)" in warning["message"]
+
+
+def test_events_after_period_warn_out_of_period(client):
+    headers, store_id, bean, milk, americano, latte = setup_cafe(client)  # 기간 3일: 오늘 ~ 2일째
+    add_forecasts(store_id, americano, model_version(), {0: 10})
+    a = create_event(client, headers, event_date=day(5), event_type="GROUP_ORDER", category="커피", quantity=10)
+    b = create_event(client, headers, event_date=day(7), event_type="EVENT", category="커피", multiplier=1.5)
+    create_event(client, headers, event_date=day(6), event_type="CLOSED")  # 휴무는 반영 안 돼도 알릴 필요 없음
+
+    warnings = generate(client, headers)["warnings"]
+    assert [(w["code"], w["reason"]) for w in warnings] == [("EVENT_NOT_APPLIED", "OUT_OF_PERIOD")] * 2
+    assert [(w["event_date"], w["event_ids"]) for w in warnings] == [(day(5), [a["id"]]), (day(7), [b["id"]])]
+    assert "단체 주문 10개 (커피)" in warnings[0]["message"] and "초안 기간" in warnings[0]["message"]
+    assert "행사 ×1.5 (커피)" in warnings[1]["message"]
