@@ -23,7 +23,7 @@
 
 ## 요약
 
-- **연결됨: 33개 항목** (#73). 로그인·매장·홈·발주 초안·발주 내역·재고·품목·판매 업로드·메뉴 화면이 실제 API를 호출한다
+- **연결됨: 35개 항목** (#73). 로그인·매장·홈·발주 초안·발주 내역·재고·품목·판매 업로드·메뉴 화면이 실제 API를 호출한다
 - EC2는 `docker-compose.ec2.yml`이 `VITE_USE_MOCK=false`로 빌드한다. 로컬 `docker-compose.yml`은 기본값(mock)
 - 남은 항목: 로그인 상태 유지·비밀번호 찾기, 주소 검색, 매장 선택, 페이지네이션(모양만) / 날씨, 입고 메모, CSV 양식(프론트에서 생성)(mock) / 수량 수정 이력, 재고 변동 이력
 - #65에서 서버가 바뀜: 예측 기반 초안 생성(`POST /order-drafts/generate`), 계산 근거(`forecast_qty`·`current_stock`·`incoming_qty`·`safety_stock`), `predict_reason` → `explanation`, 승인 시 거래처별 발주 분리. **🔧 표시 항목은 프론트 수정이 필요하다**

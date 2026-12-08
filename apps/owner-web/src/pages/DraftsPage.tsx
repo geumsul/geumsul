@@ -174,7 +174,7 @@ function DraftDetailView({ draftId, generated, onBack, onChanged }: { draftId: n
               <DraftStatusBadge status={current.status} />
             </div>
             {generatedNotice && <GeneratedNotice result={generatedNotice} onClose={() => setGeneratedNotice(null)} />}
-            <div className="draft-ai-notice"><span><Icon name="sparkle" size={20} /></span><div><strong>예상 수요를 분석한 발주 초안이에요</strong><p>판매 추세, 요일, 날씨와 현재 재고를 함께 분석했습니다. 최종 수량을 확인하고 승인해주세요.</p></div><DraftModelInfo model={current.model} /></div>
+            <div className="draft-ai-notice"><span><Icon name="sparkle" size={20} /></span><div><strong>예상 수요를 분석한 발주 초안이에요</strong><p>판매 추세·요일과 현재 재고를 함께 분석했습니다. 최종 수량을 확인하고 승인해주세요.</p></div><DraftModelInfo model={current.model} /></div>
             {resetItems.length > 0 && (
               <div className="draft-reset-notice" role="status">
                 <Icon name="refresh" size={18} />

@@ -42,7 +42,6 @@ function StoreForm({ store, onSaved }: { store: Store; onSaved: (store: Store) =
           {/* TODO: 주소 검색 붙이기 (react-daum-postcode) */}
           <button type="button" onClick={() => { setAddress('서울특별시 마포구 양화로 45'); setSaved(false); }}>주소 검색</button>
         </div>
-        <small>위치를 바꾸면 날씨·상권 데이터도 새 위치 기준으로 다시 반영돼요.</small>
       </label>
       {error && <p className="form-error"><Icon name="alert" size={16} />{error}</p>}
       <div className="settings-actions"><button className="onboarding-submit" type="submit" disabled={saving}>{saving ? '저장 중...' : '변경 내용 저장'}</button></div>
