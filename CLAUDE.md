@@ -33,7 +33,7 @@ pytest tests/test_orders.py                          # 파일 하나
 pytest tests/test_auth.py::test_login_and_me         # 테스트 하나
 ```
 
-린터·포매터는 없습니다. CI(`.github/workflows/server-ci.yml`)는 `server/**`가 바뀐 push(main, develop)와 PR에서 Python 3.12로 `pytest -q`를 돌립니다.
+린터·포매터는 없습니다. CI(`.github/workflows/server-ci.yml`)는 `server/**`가 바뀐 push(main, develop)와 PR에서 Python 3.12로 `pytest -q`를 돌립니다. 프론트 CI(`.github/workflows/owner-web-ci.yml`)는 `apps/owner-web/**`가 바뀐 push(main, develop)와 PR에서 Node 22로 `tsc --noEmit` + `vite build`를 돌립니다.
 
 ## 서버 구조
 
