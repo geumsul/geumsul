@@ -109,3 +109,28 @@ bash scripts/run_daily_forecast.sh      # 언제든 다시 실행 가능. 같은
 | `AI_PREDICT_CMD` | 가상 판매 생성 + `python -m src.models.predict_demo --model lgbm` | ai-batch 안에서 실행할 예측 명령 |
 | `FORECAST_FILE` | `demo_forecast_lgbm.json` | 예측 파일 이름 |
 | `LOG_KEEP_DAYS` | `30` | 날짜별 로그 보관 일수 |
+
+# 데모 매장 최근 판매 채우기 (server/scripts/fill_demo_sales.py, #151)
+
+데모 매장(오더핏 베이커리 카페)에 **어제까지 최근 28일** 중 판매가 비어 있는 날짜만 메뉴별 일 판매를 채웁니다. 이미 판매가 있는 날짜는 건너뛰어서 여러 번 실행해도 중복되지 않습니다.
+
+- 판매량: 데모 시드와 같은 평일 평균 × 요일 배수 × 변동(±15%, 날짜·메뉴마다 고정)
+- **판매 기록만** 넣고 재고·업로드 이력은 건드리지 않습니다 (현재 재고와 오늘 초안 계산이 바뀌지 않게)
+- 데모 계정 비밀번호를 확인하고, 매장 이름이 "오더핏 베이커리 카페"가 아니면 넣지 않습니다
+
+```bash
+cd ~/geumsul
+set -a; . ~/.orderfit-batch.env; set +a        # DEMO_EMAIL, DEMO_PASSWORD (매일 예측 설정과 같은 파일)
+docker compose -f docker-compose.yml -f docker-compose.ec2.yml run --rm -T \
+  -e DEMO_EMAIL -e DEMO_PASSWORD server python -m scripts.fill_demo_sales
+#   기간 바꾸기: ... python -m scripts.fill_demo_sales --days 60
+#   오늘까지:   ... python -m scripts.fill_demo_sales --include-today
+```
+
+출력 예:
+
+```
+데모 판매 채우기 완료 — 매장 '오더핏 베이커리 카페', 기간 2026-11-11 ~ 2026-12-08
+- 채운 날짜 15일, 판매 90행
+- 이미 판매가 있어 건너뛴 날짜 13일
+```
