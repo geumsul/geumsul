@@ -65,7 +65,7 @@ export function AuthPage({ onSuccess }: { onSuccess: () => void }) {
           <h1>AI가 내일 발주량을<br /><em>추천해드려요</em></h1>
           <p>판매 데이터와 재고를 분석해 꼭 필요한 만큼만 알려드려요.<br />복잡한 발주 업무는 오더핏에 맡기세요.</p>
           <div className="intro-points">
-            <div><span><Icon name="check" size={18} /></span><p><strong>매일 자동으로 만드는 발주 초안</strong><small>AI가 예상 판매량을 분석해 준비해요</small></p></div>
+            <div><span><Icon name="check" size={18} /></span><p><strong>매일 아침 자동으로 준비되는 발주 초안</strong><small>AI가 예상 판매량을 분석해 준비해요</small></p></div>
             <div><span><Icon name="check" size={18} /></span><p><strong>한눈에 확인하는 재고 현황</strong><small>부족한 품목을 놓치지 않게 알려드려요</small></p></div>
             <div><span><Icon name="check" size={18} /></span><p><strong>낭비 없이 꼭 필요한 만큼만</strong><small>남아서 버리는 우유, 베이커리를 줄여드려요</small></p></div>
           </div>

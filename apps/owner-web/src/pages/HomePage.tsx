@@ -106,7 +106,7 @@ export function HomePage({ user, onNavigate }: { user: User | null; onNavigate: 
                 : <EmptyState icon="upload" title="최근 7일 판매 데이터가 없어요" description="판매 데이터를 올리면 일별 판매 추이 그래프가 보여요." action={<button type="button" onClick={() => onNavigate('sales')}>판매 데이터 올리기</button>} />}
             </article>
           </section>
-          <section className="home-footer-note"><Icon name="sparkle" size={18} /><div><strong>오더핏 AI가 매일 오전 6시에 발주 초안을 만들어요</strong><p>판매 데이터와 재고를 꾸준히 등록할수록 추천이 더 정확해집니다.</p></div><button onClick={() => onNavigate('sales')}>판매 데이터 업로드 <Icon name="chevron" size={15} /></button></section>
+          <section className="home-footer-note"><Icon name="sparkle" size={18} /><div><strong>매일 오전 6시에 AI가 오늘 발주 초안을 만들어요</strong><p>판매 데이터와 재고를 꾸준히 등록할수록 추천이 더 정확해집니다.</p></div><button onClick={() => onNavigate('sales')}>판매 데이터 업로드 <Icon name="chevron" size={15} /></button></section>
         </>;
       }}
     </AsyncView>
