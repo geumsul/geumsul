@@ -18,6 +18,15 @@ class SaleResponse(BaseModel):
     revenue: int
 
 
+class DailySaleResponse(BaseModel):
+    """[내부용] AI 배치 학습용 일별 메뉴 판매 합계 (#149). 판매가 없는 날은 행이 없다."""
+    store_id: int
+    menu_id: int
+    menu_name: str     # 메뉴 이름 (데모 매장은 메뉴 = 아티제 소분류)
+    sale_date: date
+    quantity: Quantity  # 그 날 그 메뉴 판매 수량 합계
+
+
 class SaleUploadFailure(BaseModel):
     row: int        # CSV 줄 번호 (1행은 헤더라서 데이터는 2행부터)
     content: str    # 그 줄의 원래 내용 (예: "2026-11-30,아메리카노,abc,4500")

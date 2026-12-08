@@ -1,11 +1,14 @@
-"""판매 데이터 API — 로그인한 사장님 매장의 판매 기록만 다룬다."""
+"""판매 데이터 API — 로그인한 사장님 매장의 판매 기록만 다룬다.
+
+예외: GET /sales/daily 는 AI 배치용 내부 API (X-Internal-Token, store_id 를 직접 받음, #149).
+"""
 from datetime import date
 from typing import List, Optional
 
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile, status
 
-from app.api.deps import CurrentStore, DbSession
-from app.schemas.sale import SaleResponse, SaleUploadResult, SalesUploadHistory
+from app.api.deps import CurrentStore, DbSession, InternalToken
+from app.schemas.sale import DailySaleResponse, SaleResponse, SaleUploadResult, SalesUploadHistory
 from app.services.sale_service import SaleService
 
 router = APIRouter()
@@ -62,6 +65,25 @@ def get_sales(
     if from_date and to_date and from_date > to_date:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="시작일이 종료일보다 늦습니다.")
     return SaleService.get_sales(db, store.id, from_date, to_date, menu_id)
+
+
+@router.get("/daily", response_model=List[DailySaleResponse], dependencies=[InternalToken])
+def get_daily_sales(
+    db: DbSession,
+    store_id: int = Query(description="매장 id"),
+    from_date: date = Query(alias="from", description="시작일 YYYY-MM-DD (포함)"),
+    to_date: date = Query(alias="to", description="종료일 YYYY-MM-DD (포함)"),
+):
+    """[내부용] AI 배치가 학습에 쓸 일별·메뉴별 판매 수량 합계 (#149).
+
+    - 인증: `X-Internal-Token` 헤더 (서버 `.env` 의 `INTERNAL_API_TOKEN`). 서버에 키가 없으면 503, 틀리면 401
+    - 사장님 로그인이 아니라 내부 키로 호출하므로 `store_id` 를 직접 받는다. 없는 매장이면 404
+    - from > to 면 400
+    - 판매가 없는 날은 행이 없다. 판매 중지된 메뉴의 과거 판매도 포함
+    """
+    if from_date > to_date:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="시작일이 종료일보다 늦습니다.")
+    return SaleService.get_daily_totals(db, store_id, from_date, to_date)
 
 
 @router.delete("/{sale_id}")

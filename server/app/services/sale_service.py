@@ -17,6 +17,7 @@ from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from fastapi import HTTPException, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.inventory import Inventory
@@ -24,6 +25,7 @@ from app.models.menu import Menu, MenuRecipe
 from app.models.product import Product
 from app.models.sale import Sale
 from app.models.sales_upload import SalesUpload
+from app.models.store import Store
 from app.schemas.common import format_quantity
 from app.services.inventory_service import InventoryService
 
@@ -364,6 +366,31 @@ class SaleService:
             query = query.filter(Sale.menu_id == menu_id)
 
         return query.order_by(Sale.sale_date.desc(), Sale.id).all()
+
+    @staticmethod
+    def get_daily_totals(db: Session, store_id: int, from_date: date, to_date: date) -> list[dict]:
+        """[내부용] AI 배치 학습용 일별·메뉴별 판매 수량 합계 (#149).
+
+        - 메뉴 기준 판매만 (menu_id 가 없는 옛 품목 기준 판매는 제외)
+        - 판매 중지(is_active=false)된 메뉴의 과거 판매도 포함한다 (학습 데이터라서)
+        - 판매가 없는 날은 행이 없다 (0 채우기는 AI 쪽에서)
+        - 정렬: 날짜 → 메뉴 이름 → 메뉴 id
+        """
+        if db.get(Store, store_id) is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="매장을 찾을 수 없습니다.")
+        rows = (
+            db.query(Sale.menu_id, Menu.name, Sale.sale_date, func.sum(Sale.quantity))
+            .join(Menu, Sale.menu_id == Menu.id)
+            .filter(Sale.store_id == store_id, Sale.sale_date >= from_date, Sale.sale_date <= to_date)
+            .group_by(Sale.menu_id, Menu.name, Sale.sale_date)
+            .order_by(Sale.sale_date, Menu.name, Sale.menu_id)
+            .all()
+        )
+        return [
+            {"store_id": store_id, "menu_id": menu_id, "menu_name": name, "sale_date": sale_date,
+             "quantity": _round_quantity(Decimal(total))}
+            for menu_id, name, sale_date, total in rows
+        ]
 
     @staticmethod
     def delete_sale(db: Session, store_id: int, sale_id: int) -> None:
