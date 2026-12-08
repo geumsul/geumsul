@@ -70,6 +70,30 @@ def test_pipeline_end_to_end_and_rerun_overwrites(demo, tmp_path, capsys):
     assert forecast_count() == len(body["items"])
 
 
+def test_print_summary_json_last_line(demo, tmp_path, capsys):
+    """--print-summary-json: 성공하면 마지막 줄이 SUMMARY_JSON {...} (run_daily_forecast.sh 가 읽음, #149)."""
+    path, body = make_dummy(demo, tmp_path)
+    capsys.readouterr()
+
+    assert main(["--file", str(path), *LOGIN, "--print-summary-json"], client=demo) == 0
+    last = capsys.readouterr().out.strip().splitlines()[-1]
+    prefix, _, raw = last.partition(" ")
+    summary = json.loads(raw)
+    assert prefix == "SUMMARY_JSON"
+    assert summary["inserted"] + summary["updated"] == len(body["items"])
+    assert isinstance(summary["created"], bool)  # 데모 시드에 오늘 대기 초안이 있으면 갱신(false)
+    assert summary["draft_id"] is not None and summary["item_count"] > 0
+
+    # 옵션이 없으면 출력하지 않는다
+    assert main(["--file", str(path), *LOGIN], client=demo) == 0
+    assert "SUMMARY_JSON" not in capsys.readouterr().out
+
+
+def test_print_summary_json_not_printed_on_failure(demo, capsys):
+    assert main(["--file", "x.json", "--email", EMAIL, "--password", "wrong-pass", "--print-summary-json"], client=demo) == 1
+    assert "SUMMARY_JSON" not in capsys.readouterr().out
+
+
 def test_pipeline_draft_has_items_and_amount(demo, tmp_path):
     from scripts.run_forecast_pipeline import parse_args, run
 
