@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { ordersApi } from '../api';
-import type { OrderDetail, OrderStatus, OrderSummary } from '../types';
+import type { OrderDetail, OrderPeriod, OrderStatus, OrderSummary } from '../types';
 import { useAsync } from '../hooks/useAsync';
-import { daysPast, formatDate, formatMonthDay, formatRelative, formatTime, formatWon, localDateString } from '../utils/format';
+import { daysPast, formatDate, formatMonthDay, formatRelative, formatTime, formatWon, localDateString, todayString } from '../utils/format';
 
 /** 입고 예정일이 지났는데 아직 입고 안 된 발주 (#95) */
 const lateDays = (order: OrderSummary) => (order.status === 'ordered' && order.expectedDate ? Math.max(0, daysPast(order.expectedDate)) : 0);
@@ -103,40 +103,90 @@ function OrderDetailView({ orderId, onBack, onChanged }: { orderId: number; onBa
 const FILTERS = ['all', 'ordered', 'received'] as const;
 type Filter = (typeof FILTERS)[number];
 
+/* ---------- 조회 기간 (#124) ---------- */
+
+/** 이번 달 기준 offset달의 1일 ~ 마지막 날 (한국 날짜). offset -1 = 지난 달 */
+function monthRange(offset: number): { from: string; to: string } {
+  const [year, month] = todayString().split('-').map(Number);
+  const first = new Date(year, month - 1 + offset, 1);
+  const last = new Date(year, month + offset, 0);
+  const text = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  return { from: text(first), to: text(last) };
+}
+
+const PERIOD_PRESETS = [
+  { key: 'thisMonth', label: '이번 달', period: (): OrderPeriod => monthRange(0) },
+  { key: 'lastMonth', label: '지난 달', period: (): OrderPeriod => monthRange(-1) },
+  { key: 'threeMonths', label: '최근 3개월', period: (): OrderPeriod => ({ from: monthRange(-2).from, to: monthRange(0).to }) },
+  { key: 'all', label: '전체', period: (): OrderPeriod => ({ from: null, to: null }) },
+] as const;
+type PeriodPreset = (typeof PERIOD_PRESETS)[number]['key'] | 'custom';
+
 /** 발주 내역. 날짜별로 묶어서 보여줌 */
 export function OrdersPage() {
-  const orders = useAsync(() => ordersApi.list(), []);
+  const [preset, setPreset] = useState<PeriodPreset>('thisMonth');
+  const [period, setPeriod] = useState<OrderPeriod>(() => monthRange(0)); // 기본: 이번 달
+  // 시작일이 종료일보다 늦으면 서버가 400 → 보내지 않고 화면에서 안내
+  const invalid = !!period.from && !!period.to && period.from > period.to;
+  const orders = useAsync(() => (invalid ? Promise.resolve<OrderSummary[]>([]) : ordersApi.list(period)), [period.from, period.to, invalid]);
+  const summary = useAsync(() => ordersApi.summary(), []); // 이번 달 건수·금액·입고 대기 (#120)
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
 
-  if (selectedId !== null) return <OrderDetailView orderId={selectedId} onBack={() => setSelectedId(null)} onChanged={orders.reload} />;
+  const reloadAll = () => { orders.reload(); summary.reload(); };
+  if (selectedId !== null) return <OrderDetailView orderId={selectedId} onBack={() => setSelectedId(null)} onChanged={reloadAll} />;
+
+  const pickPreset = (key: (typeof PERIOD_PRESETS)[number]['key']) => {
+    setPreset(key);
+    setPeriod(PERIOD_PRESETS.find((entry) => entry.key === key)!.period());
+  };
+  const editDate = (side: 'from' | 'to', value: string) => {
+    setPreset('custom');
+    setPeriod((current) => ({ ...current, [side]: value || null }));
+  };
+
+  const month = summary.data;
+  const monthName = month ? `${Number(month.month.slice(5, 7))}월` : '이번 달';
+  const list = orders.data ?? [];
+  const lateCount = list.filter((order) => lateDays(order) > 0).length;
+  const countOf = (status: OrderStatus) => list.filter((order) => order.status === status).length;
+  const periodText = period.from || period.to ? `${period.from ? formatDate(period.from) : '처음'} ~ ${period.to ? formatDate(period.to) : '오늘'}` : '전체 기간';
 
   return (
     <div className="content order-history-page">
       <PageHeading title="발주 내역" description="거래처별 발주와 입고 진행 상태를 확인하세요." />
-      <AsyncView state={orders} isEmpty={(list) => list.length === 0}
-        empty={<EmptyState icon="history" title="아직 발주 내역이 없어요" description="발주 초안을 승인하면 거래처별로 발주가 만들어져요." />}>
-        {(list) => {
-          const countOf = (status: OrderStatus) => list.filter((order) => order.status === status).length;
-          const visible = filter === 'all' ? list : list.filter((order) => order.status === filter);
+      {/* 이번 달 집계 (서버 GET /orders/summary). 불러오기 전·실패면 "-" */}
+      <section className="order-history-summary">
+        <div><span><Icon name="history" size={20} /></span><p>{monthName} 발주<strong>{month ? month.orderCount : '-'}{month && <small>건</small>}</strong></p></div>
+        <div><span><Icon name="inventory" size={20} /></span><p>{monthName} 입고 대기<strong>{month ? month.pendingCount : '-'}{month && <small>건</small>}</strong></p>{lateCount > 0 && <em className="late-count">예정일 지남 {lateCount}건</em>}</div>
+        <div><span><Icon name="check" size={20} /></span><p>{monthName} 발주 금액<strong>{month ? formatWon(month.totalAmount) : '-'}{month && month.totalAmount !== null && <small>원</small>}</strong></p></div>
+      </section>
+      <div className="order-history-toolbar">
+        <div>{FILTERS.map((value) => (
+          <button className={filter === value ? 'active' : ''} onClick={() => setFilter(value)} key={value}>
+            {value === 'all' ? '전체' : ORDER_STATUS_LABEL[value]}<span>{value === 'all' ? list.length : countOf(value)}</span>
+          </button>
+        ))}</div>
+        <div className="order-period" role="group" aria-label="조회 기간">
+          {PERIOD_PRESETS.map((entry) => <button key={entry.key} className={preset === entry.key ? 'active' : ''} onClick={() => pickPreset(entry.key)}>{entry.label}</button>)}
+          <label className={invalid ? 'invalid' : ''}>
+            <input type="date" aria-label="조회 시작일" value={period.from ?? ''} onChange={(event) => editDate('from', event.target.value)} />
+            <i>~</i>
+            <input type="date" aria-label="조회 종료일" value={period.to ?? ''} onChange={(event) => editDate('to', event.target.value)} />
+          </label>
+        </div>
+      </div>
+      {invalid && <p className="order-period-error" role="alert">조회 시작일이 종료일보다 늦어요. 기간을 다시 골라주세요.</p>}
+      {!invalid && <AsyncView state={orders} isEmpty={(rows) => rows.length === 0}
+        empty={<EmptyState icon="history" title={preset === 'all' ? '아직 발주 내역이 없어요' : '이 기간에 발주가 없어요'}
+          description={preset === 'all' ? '발주 초안을 승인하면 거래처별로 발주가 만들어져요.' : `${periodText} 사이에 한 발주가 없어요. 다른 기간을 골라보세요.`} />}>
+        {(rows) => {
+          const visible = filter === 'all' ? rows : rows.filter((order) => order.status === filter);
           const grouped = visible.reduce<Record<string, OrderSummary[]>>((result, order) => {
             const key = localDateString(order.orderedAt); // UTC 시각이라 한국 날짜로 바꿔서 묶음
             return { ...result, [key]: [...(result[key] ?? []), order] };
           }, {});
           return <>
-            <section className="order-history-summary">
-              <div><span><Icon name="history" size={20} /></span><p>전체 발주<strong>{list.length}<small>건</small></strong></p></div>
-              <div><span><Icon name="inventory" size={20} /></span><p>입고 대기<strong>{list.length - countOf('received')}<small>건</small></strong></p>{list.some((order) => lateDays(order) > 0) && <em className="late-count">예정일 지남 {list.filter((order) => lateDays(order) > 0).length}건</em>}</div>
-              <div><span><Icon name="check" size={20} /></span><p>전체 발주 금액<strong>{formatWon(sumAmount(list))}{sumAmount(list) !== null && <small>원</small>}</strong></p></div>
-            </section>
-            {/* TODO: 조회 기간 선택 기능 */}
-            <div className="order-history-toolbar">
-              <div>{FILTERS.map((value) => (
-                <button className={filter === value ? 'active' : ''} onClick={() => setFilter(value)} key={value}>
-                  {value === 'all' ? '전체' : ORDER_STATUS_LABEL[value]}<span>{value === 'all' ? list.length : countOf(value)}</span>
-                </button>
-              ))}</div>
-            </div>
             <section className="grouped-orders">
               {visible.length === 0 && <EmptyState icon="history" title="해당 상태의 발주가 없어요" />}
               {Object.entries(grouped).map(([date, dateOrders]) => <div className="order-date-group" key={date}>
@@ -154,7 +204,7 @@ export function OrdersPage() {
             </section>
           </>;
         }}
-      </AsyncView>
+      </AsyncView>}
     </div>
   );
 }

@@ -67,6 +67,7 @@ const NUMERIC_KEYS = new Set([
   // numeric 컬럼이라 "1000.000"처럼 올 수 있는 것들 (묶음 단위·단가·합계·최소 주문 수량)
   'packSize', 'unitPrice', 'totalAmount', 'actualQuantity', 'minOrderQuantity',
   'previousAdjustedQuantity', 'adjustedBaseQuantity', 'forecastQty', 'currentStock',
+  'orderCount', 'pendingCount', // 발주 이번 달 집계 (#124)
 ]);
 
 function fromServer(value: unknown): unknown {

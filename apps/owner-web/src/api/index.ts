@@ -8,7 +8,7 @@
  */
 import type {
   DashboardSummary, DraftDetail, DraftGenerateResult, DraftItem, DraftStatus, DraftSummary, InventoryChange, InventoryItem, Item, ItemInput,
-  Menu, MenuInput, ModelVersion, OrderDetail, OrderStatus, OrderSummary, SalesUploadResult, Store, StoreInput, Supplier, SupplierInput, User,
+  Menu, MenuInput, ModelVersion, OrderDetail, OrderMonthSummary, OrderPeriod, OrderStatus, OrderSummary, SalesUploadResult, Store, StoreInput, Supplier, SupplierInput, User,
 } from '../types';
 import { BUSINESS_TYPE } from '../constants';
 import { ApiError, USE_MOCK, mockList, mockResponse, mockScenario, request, tokenStorage } from './client';
@@ -582,9 +582,24 @@ async function fetchOrder(id: number): Promise<OrderDetail> {
 const normalizeStatus = <T extends { status: string }>(order: T) =>
   ({ ...order, status: (order.status === 'received' ? 'received' : 'ordered') as OrderStatus });
 
+/** 기간 쿼리 (?from=&to=). 비어 있는 쪽은 안 보냄 */
+const periodQuery = (period?: OrderPeriod) => {
+  const params = new URLSearchParams();
+  if (period?.from) params.set('from', period.from);
+  if (period?.to) params.set('to', period.to);
+  const query = params.toString();
+  return query ? `?${query}` : '';
+};
+
 export const ordersApi = {
-  list: async (): Promise<OrderSummary[]> =>
-    USE_MOCK ? (await mockResponse(() => mockList(ordersMock.list()))).map(normalizeStatus) : (await request<OrderResponse[]>('/orders/')).map(toOrderSummary),
+  /** 발주 목록. period 주면 그 기간 발주만 (GET /orders?from=&to=, #120). from > to 면 서버 400 */
+  list: async (period?: OrderPeriod): Promise<OrderSummary[]> =>
+    USE_MOCK
+      ? (await mockResponse(() => mockList(ordersMock.list(period)))).map(normalizeStatus)
+      : (await request<OrderResponse[]>(`/orders/${periodQuery(period)}`)).map(toOrderSummary),
+  /** 이번 달(한국 시간) 발주 건수·금액·입고 대기 (GET /orders/summary, #120) */
+  summary: async (): Promise<OrderMonthSummary> =>
+    USE_MOCK ? mockResponse(() => ordersMock.summary(mockScenario() === 'empty')) : request<OrderMonthSummary>('/orders/summary'),
   get: async (id: number): Promise<OrderDetail> =>
     USE_MOCK ? normalizeStatus(await mockResponse(() => ordersMock.get(id))) : fetchOrder(id),
   /** 전량 입고 (PM 결정: 부분 입고·메모 없음, body 없이 보냄) */

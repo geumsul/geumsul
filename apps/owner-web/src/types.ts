@@ -208,6 +208,19 @@ export type OrderItem = {
 
 export type OrderDetail = OrderSummary & { items: OrderItem[] };
 
+/** 발주 조회 기간 (#124). YYYY-MM-DD, 한국 시간 발주일 기준, 양 끝 포함. null = 그쪽 제한 없음 */
+export type OrderPeriod = { from: string | null; to: string | null };
+
+/** 이번 달 발주 집계 (GET /orders/summary, #120) */
+export type OrderMonthSummary = {
+  month: string; // 'YYYY-MM'
+  startDate: string; // 그 달 1일
+  endDate: string; // 그 달 마지막 날
+  orderCount: number;
+  totalAmount: number | null; // 단가 있는 품목이 하나도 없으면 null → "-"
+  pendingCount: number; // 그 달 발주 중 아직 입고 안 된 건수
+};
+
 /* ---------- 대시보드 ---------- */
 
 export type DashboardSummary = {
