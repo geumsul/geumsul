@@ -117,11 +117,17 @@ class SkippedMenu(BaseModel):
 
 
 class DraftWarning(BaseModel):
-    """초안은 만들었지만 사장님 확인이 필요한 것 (#141)."""
-    code: str                 # EVENT_ON_CLOSED_DAY = 휴무일에 단체 주문·행사가 같이 등록됨 → 휴무(0)로 계산
-    message: str              # 화면에 그대로 보여줄 문장
-    event_date: Optional[date] = None
-    event_ids: List[int] = []  # 관련 일정 id (휴무 일정 + 무시된 일정)
+    """초안은 만들었지만 사장님 확인이 필요한 것 (#141).
+
+    code
+    - EVENT_ON_CLOSED_DAY: 휴무일에 단체 주문·행사가 같이 등록됨 → 휴무(0)로 계산
+    - EVENT_NOT_APPLIED: 등록한 일정이 이번 초안에 반영되지 않음 (reason 참고)
+    """
+    code: str
+    reason: Optional[str] = None  # EVENT_NOT_APPLIED 만: NO_MENU / NO_FORECAST / OUT_OF_PERIOD
+    message: str                  # 화면에 그대로 보여줄 문장
+    event_date: Optional[date] = None  # OUT_OF_PERIOD 는 여러 날짜를 묶어서 null
+    event_ids: List[int] = []     # 관련 일정 id
 
 
 class DraftGenerateResult(BaseModel):
