@@ -15,7 +15,7 @@ bash scripts/deploy_ec2.sh
 |---|---|
 | 1/7 git pull | `git pull --ff-only` (충돌 나면 멈춤). 받은 커밋 목록 출력 |
 | 2/7 사전 검사 | `curl`, Docker Compose 2.24 이상, `server/.env`의 `INTERNAL_API_TOKEN`·`CORS_ORIGINS`, 루트 `.env`의 `RDS_DATABASE_URL` **존재 여부만** 확인 (값은 출력 안 함) |
-| 3/7 build | `docker compose -f docker-compose.yml -f docker-compose.ec2.yml build` |
+| 3/7 build | `docker compose -f docker-compose.yml -f docker-compose.ec2.yml build` + AI 예측 배치 이미지 `--profile batch build ai-batch` (#149) |
 | 4/7 alembic upgrade head | 새 이미지로 일회용 컨테이너를 띄워 RDS 마이그레이션. 실패하면 기존 서버는 그대로 둔 채 멈춤 |
 | 5/7 alembic current | 현재 리비전 출력 (`... (head)` 이면 정상) |
 | 6/7 up -d + 상태 확인 | `server`, `frontend` 컨테이너가 running 인지 확인 |
@@ -42,3 +42,70 @@ bash scripts/deploy_ec2.sh
 | `HEALTH_RETRIES` | `30` | 헬스 체크 횟수 (2초 간격) |
 
 예: `SKIP_PULL=1 bash scripts/deploy_ec2.sh`
+
+# 매일 예측·초안 자동 생성 (scripts/run_daily_forecast.sh, #149)
+
+매일 06:00 KST에 **AI 예측(ai-batch 컨테이너) → 예측 적재 → 데모 매장 발주 초안 생성**을 실행합니다. 서버(`deploy_ec2.sh`)가 떠 있어야 합니다.
+
+## 처음 1번 설정
+
+```bash
+# 1) 데모 사장님 계정 (레포 밖, 커밋 안 됨)
+cat > ~/.orderfit-batch.env <<'EOF'
+DEMO_EMAIL=데모계정이메일
+DEMO_PASSWORD=데모계정비밀번호
+EOF
+chmod 600 ~/.orderfit-batch.env
+
+# 2) 손으로 1번 실행 → 웹에서 새 초안 확인
+bash scripts/run_daily_forecast.sh
+
+# 3) 매일 자동 실행 등록 (서버 시간대가 UTC면 21:00 UTC = 다음 날 06:00 KST)
+timedatectl | grep "Time zone"
+crontab -e
+#   0 21 * * * bash /home/ubuntu/geumsul/scripts/run_daily_forecast.sh >/dev/null 2>&1
+crontab -l
+```
+
+## 하는 일
+
+| 단계 | 내용 |
+|---|---|
+| 1/3 사전 검사 | 중복 실행 방지(`flock`, 이미 실행 중이면 건너뜀), server 컨테이너 running, `server/.env`의 `INTERNAL_API_TOKEN`, `~/.orderfit-batch.env`의 `DEMO_EMAIL`·`DEMO_PASSWORD` **존재 여부만** 확인 |
+| 2/3 AI 예측 | `docker compose --profile batch run --rm ai-batch …` → 공유 볼륨 `forecast-data`에 예측 파일. 어제 파일은 먼저 지움 |
+| 3/3 적재 + 초안 | server 컨테이너에서 `python -m scripts.run_forecast_pipeline --file /forecast/… --print-summary-json` |
+
+## 결과 확인
+
+```bash
+tail -n 3 ~/orderfit-logs/runs.jsonl               # 실행마다 한 줄
+less ~/orderfit-logs/forecast-$(TZ=KST-9 date +%F).log   # 그날 전체 출력 (30일 지나면 삭제)
+```
+
+`runs.jsonl` 한 줄 예:
+
+```json
+{"started_at":"2026-12-10T06:00:01+09:00","finished_at":"2026-12-10T06:01:12+09:00","status":"success","success":true,"stage":"완료","forecast_count":42,"draft_count":1,"draft_id":31,"draft_created":true,"log":"forecast-2026-12-10.log"}
+```
+
+- `status`: `success` / `failed` / `skipped`(이미 실행 중), 실패하면 `stage`가 멈춘 단계
+- `forecast_count`: 적재한 예측 행 수(새로 + 덮어씀), `draft_count`: 만들거나 갱신한 초안 수(0/1)
+
+## 시연 때 수동 실행
+
+```bash
+bash scripts/run_daily_forecast.sh      # 언제든 다시 실행 가능. 같은 날이면 오늘 대기 초안을 갱신
+```
+
+화면에서는 발주 초안의 "AI 초안 새로 만들기" 버튼으로도 초안만 다시 계산할 수 있습니다 (예측은 그대로).
+
+## 옵션 (환경변수)
+
+| 변수 | 기본값 | 용도 |
+|---|---|---|
+| `COMPOSE_FILES` | `docker-compose.yml docker-compose.ec2.yml` | 로컬 확인용: `COMPOSE_FILES=docker-compose.yml` |
+| `LOG_DIR` | `~/orderfit-logs` | 로그 폴더 |
+| `BATCH_ENV_FILE` | `~/.orderfit-batch.env` | 데모 계정 파일 (`DEMO_STORE_ID`도 넣을 수 있음) |
+| `AI_PREDICT_CMD` | 가상 판매 생성 + `python -m src.models.predict_demo --model lgbm` | ai-batch 안에서 실행할 예측 명령 |
+| `FORECAST_FILE` | `demo_forecast_lgbm.json` | 예측 파일 이름 |
+| `LOG_KEEP_DAYS` | `30` | 날짜별 로그 보관 일수 |

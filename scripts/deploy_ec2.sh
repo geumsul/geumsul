@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # EC2 테스트 서버 배포 (#98)
 #
-#   git pull → 사전 검사 → docker compose build → alembic upgrade head → alembic current
+#   git pull → 사전 검사 → docker compose build (+ ai-batch) → alembic upgrade head → alembic current
 #   → up -d → server/frontend 상태 확인 → /api/v1/health 확인
 #
 # 사용 (EC2, 레포 루트 어디서 실행해도 됨):
@@ -97,6 +97,8 @@ fi
 # ---------------------------------------------------------------- 3
 step "3/7 docker compose build"
 dc build
+# AI 예측 배치 이미지 (profiles: batch 라서 위 build 에 포함되지 않음, #149)
+dc --profile batch build ai-batch
 
 # ---------------------------------------------------------------- 4
 # 새 이미지로 일회용 컨테이너를 띄워 마이그레이션 → 실패하면 기존 서버는 그대로 둔 채 멈춘다
