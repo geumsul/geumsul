@@ -122,7 +122,7 @@ export type SalesUploadResult = {
 
 /* ---------- 발주 초안 ---------- */
 
-// expired(만료)는 백엔드에 있어도 MVP 화면에선 안 보여줌
+// expired(만료): 오늘 초안을 만들 때 이전 날짜의 대기 초안이 만료됨 (서버 EXPIRED, #79/#130). 목록에 '만료'로 보여주고 승인·반려·수정 불가
 export type DraftStatus = 'pending' | 'approved' | 'rejected' | 'expired';
 
 export type DraftSummary = {

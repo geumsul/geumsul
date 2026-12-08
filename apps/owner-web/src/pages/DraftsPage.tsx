@@ -232,10 +232,13 @@ function DraftDetailView({ draftId, generated, onBack, onChanged }: { draftId: n
             </section>
             <div className="draft-bottom-bar">
               {error && <p className="form-error"><Icon name="alert" size={16} />{error}</p>}
-              <div className="draft-total-info"><span>총 예상 발주 금액<small>{blocked ? `거래처 미지정 품목 ${unassigned.length}개를 먼저 지정해주세요` : changedCount > 0 ? `${changedCount}개 품목 수량 변경됨` : '모든 추천 수량을 확인해주세요'}</small></span><strong>{formatWon(total)} {total !== null && <small>원</small>}</strong></div>
+              <div className="draft-total-info"><span>총 예상 발주 금액<small>{current.status === 'expired' ? '만료된 초안은 수정·승인할 수 없어요' : blocked ? `거래처 미지정 품목 ${unassigned.length}개를 먼저 지정해주세요` : changedCount > 0 ? `${changedCount}개 품목 수량 변경됨` : '모든 추천 수량을 확인해주세요'}</small></span><strong>{formatWon(total)} {total !== null && <small>원</small>}</strong></div>
               {editable
                 ? <div className="draft-decision-buttons"><button disabled={saving || reverting !== null} onClick={() => void decide(current, 'rejected')}>반려</button><button disabled={saving || current.items.length === 0 || blocked || assigning !== null || reverting !== null} title={blocked ? '거래처 미지정 품목을 먼저 지정해주세요' : undefined} onClick={() => void decide(current, 'approved')}><Icon name="check" size={18} /> {saving ? '처리 중...' : '승인하고 발주하기'}</button></div>
-                : <div className="decision-complete"><Icon name={current.status === 'approved' ? 'check' : 'alert'} size={19} /><span>이 초안은 <strong>{DRAFT_STATUS_LABEL[current.status]}</strong> 처리되었습니다.</span></div>}
+                : current.status === 'expired'
+                  // 만료: 승인·반려·수량 수정 불가 (서버도 409). 새 초안 만들라고 안내
+                  ? <div className="decision-complete expired"><Icon name="alert" size={19} /><span>날짜가 지나 <strong>만료</strong>된 초안이에요. 새 초안을 만들어 주세요.</span></div>
+                  : <div className="decision-complete"><Icon name={current.status === 'approved' ? 'check' : 'alert'} size={19} /><span>이 초안은 <strong>{DRAFT_STATUS_LABEL[current.status]}</strong> 처리되었습니다.</span></div>}
             </div>
           </>;
         }}
@@ -245,14 +248,13 @@ function DraftDetailView({ draftId, generated, onBack, onChanged }: { draftId: n
   );
 }
 
-// 만료(expired)는 MVP에서 안 보여줌
-const FILTERS = ['all', 'pending', 'approved', 'rejected'] as const;
+const FILTERS = ['all', 'pending', 'approved', 'rejected', 'expired'] as const;
 type Filter = (typeof FILTERS)[number];
 
 /** 발주 초안 목록. 카드 누르면 상세로 바뀜 */
 export function DraftsPage({ onChanged }: { onChanged?: () => void }) {
   // 만료된 초안은 목록에서 뺌
-  const drafts = useAsync(async () => (await draftsApi.list()).filter((draft) => draft.status !== 'expired'), []);
+  const drafts = useAsync(() => draftsApi.list(), []); // 만료 초안도 보여줌 (#79/#130)
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
   // AI 초안 새로 만들기 (#93)
