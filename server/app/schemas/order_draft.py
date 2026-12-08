@@ -28,10 +28,26 @@ class ExplanationModel(BaseModel):
     algorithm: str   # 예: lightgbm
 
 
+class ColdStartBasis(BaseModel):
+    """콜드스타트 메뉴의 대체 수요 기준 (#143). 같은 분류 다른 메뉴들의 최근 하루 평균 판매량."""
+    menu_id: int
+    menu_name: str
+    category: str        # 평균을 낸 분류 (menus.category)
+    history_days: int    # 이 메뉴의 판매 기록 날짜 수 (14 미만)
+    period_from: date    # 평균 기간 시작 (오늘 − 14)
+    period_to: date      # 평균 기간 끝 (어제)
+    sales_days: int      # 평균 기간 중 매장 판매 기록이 있는 날짜 수 (나누는 일수)
+    menu_count: int      # 평균에 쓴 같은 분류 메뉴 수
+    daily_qty: float     # 메뉴 1개 하루 평균 판매량 = 이 메뉴의 하루 예측
+
+
 class Explanation(BaseModel):
     """예측 근거 (#65, predict_reason 대체)."""
     factors: List[ExplanationFactor] = []
-    cold_start: bool = False        # 판매 이력이 부족해 대체 방식으로 예측한 메뉴가 섞였으면 true
+    # 판매 이력이 부족해 대체 방식으로 예측한 메뉴가 섞였으면 true
+    # (AI 가 붙인 forecasts.is_cold_start, 또는 #143 분류 평균)
+    cold_start: bool = False
+    cold_start_basis: List[ColdStartBasis] = []  # 분류 평균을 쓴 메뉴별 기준 (#143). 없으면 []
     # 쓴 예측 모델 (#119). 예측 없이 안전재고만으로 들어간 품목, 모델이 섞인 품목, #119 이전 초안은 null
     model: Optional[ExplanationModel] = None
 
