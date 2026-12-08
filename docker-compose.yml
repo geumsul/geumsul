@@ -3,6 +3,8 @@
 #   docker compose exec server alembic upgrade head
 #   → http://localhost:8000/docs (API), http://localhost (프론트)
 #
+# AI 예측 배치(ai-batch)는 profiles 라서 위 명령으로는 뜨지 않는다. 매일 실행: bash scripts/run_daily_forecast.sh (#149)
+#
 # EC2 테스트 서버에서는 docker-compose.ec2.yml 을 겹쳐서 실행한다 (DB 는 AWS RDS):
 #   docker compose -f docker-compose.yml -f docker-compose.ec2.yml up -d --build
 #
@@ -37,9 +39,20 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-geumsul}:${POSTGRES_PASSWORD:-geumsul}@db:5432/${POSTGRES_DB:-geumsul}
     ports:
       - "8000:8000"
+    volumes:
+      # ai-batch 가 만든 예측 파일을 파이프라인(scripts.run_forecast_pipeline)이 읽는 곳 (#149, 읽기 전용)
+      - forecast-data:/forecast:ro
     depends_on:
       db:
         condition: service_healthy
+
+  # AI 예측 배치 (#149). profiles 라서 up 으로는 뜨지 않는다
+  #   docker compose --profile batch run --rm ai-batch <명령>   (보통은 scripts/run_daily_forecast.sh 가 실행)
+  ai-batch:
+    build: ./ai-module
+    profiles: ["batch"]
+    volumes:
+      - forecast-data:/app/data/simulated
 
   frontend:
     build:
@@ -55,3 +68,4 @@ services:
 
 volumes:
   db-data:
+  forecast-data:

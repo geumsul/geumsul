@@ -321,7 +321,7 @@ export function DraftsPage({ onChanged }: { onChanged?: () => void }) {
 
   return (
     <div className="content drafts-page">
-      <PageHeading title="발주 초안" description="AI가 매일 준비한 발주 수량을 확인하고 승인하세요." action={generateButton} />
+      <PageHeading title="발주 초안" description="매일 오전 6시에 AI가 만든 발주 수량을 확인하고 승인하세요." action={generateButton} />
       {generateNotice && (
         <div className={`draft-generate-result ${generateNotice.tone}`} role={generateNotice.tone === 'error' ? 'alert' : 'status'}>
           <Icon name={generateNotice.tone === 'error' ? 'alert' : 'check'} size={18} /><span>{generateNotice.text}</span>

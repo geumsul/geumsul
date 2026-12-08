@@ -1,0 +1,6 @@
+# EC2 매일 예측 배치(ai-batch 컨테이너)용 최소 패키지 (#149)
+# 실험·그래프용 패키지(prophet, matplotlib, scikit-learn, openpyxl)는 requirements.txt 에만 둔다
+pandas>=2.0.0
+numpy>=1.24.0
+lightgbm>=4.0.0
+requests>=2.31.0
