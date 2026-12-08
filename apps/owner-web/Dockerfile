@@ -2,8 +2,7 @@
 #   1단계: node 로 빌드 → 2단계: nginx 로 dist 정적 파일만 서빙
 #
 # API 주소는 "빌드할 때" JS 에 박힌다. (Vite 는 실행 중에 환경변수를 못 읽음)
-#   docker build --build-arg VITE_API_BASE_URL=http://localhost:8000 .
-#   "/" 이면 같은 주소의 /api 를 부른다 (EC2 는 Caddy 뒤라서 "/", docker-compose.ec2.yml, #153)
+#   docker build --build-arg VITE_API_BASE_URL=http://43.202.249.225:8000 .
 # 주소를 바꾸면 반드시 다시 빌드해야 함 (docker compose up -d --build)
 
 # ---- 1단계: 빌드 ----
