@@ -10,7 +10,7 @@
     $env:INTERNAL_API_TOKEN="..."; $env:DEMO_EMAIL="demo@example.com"; $env:DEMO_PASSWORD="..."
     python -m scripts.run_forecast_pipeline --file forecast.json
     python -m scripts.run_forecast_pipeline --file forecast.csv --model-version 2026.12.03 --algorithm lightgbm
-    python -m scripts.run_forecast_pipeline --server http://43.202.249.225:8000 --file forecast.json
+    python -m scripts.run_forecast_pipeline --server https://orderfit.duckdns.org --file forecast.json
 
 매일 자동 실행(scripts/run_daily_forecast.sh, #149)용: 끝에 결과를 JSON 한 줄로 출력
     python -m scripts.run_forecast_pipeline --file forecast.json --print-summary-json

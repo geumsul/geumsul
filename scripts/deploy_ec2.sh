@@ -2,7 +2,7 @@
 # EC2 테스트 서버 배포 (#98)
 #
 #   git pull → 사전 검사 → docker compose build (+ ai-batch) → alembic upgrade head → alembic current
-#   → up -d → server/frontend 상태 확인 → /api/v1/health 확인
+#   → up -d → server/frontend(/caddy) 상태 확인 → /api/v1/health 확인
 #
 # 사용 (EC2, 레포 루트 어디서 실행해도 됨):
 #   bash scripts/deploy_ec2.sh
@@ -71,9 +71,10 @@ step "2/7 사전 검사"
 command -v curl >/dev/null || fail "curl 이 없습니다."
 compose_version="$(docker compose version --short 2>/dev/null)" || fail "docker compose 를 실행할 수 없습니다."
 compose_version="${compose_version#v}"
-IFS=. read -r major minor _ <<<"$compose_version"
-if [ "${major:-0}" -lt 2 ] || { [ "$major" -eq 2 ] && [ "${minor:-0}" -lt 24 ]; }; then
-    fail "Docker Compose 2.24 이상이 필요합니다 (현재 $compose_version)."
+IFS=.- read -r major minor patch _ <<<"$compose_version"
+# 2.24.4 이상 (docker-compose.ec2.yml 의 !reset, !override 문법)
+if [ "${major:-0}" -lt 2 ] || { [ "$major" -eq 2 ] && { [ "${minor:-0}" -lt 24 ] || { [ "$minor" -eq 24 ] && [ "${patch:-0}" -lt 4 ]; }; }; }; then
+    fail "Docker Compose 2.24.4 이상이 필요합니다 (현재 $compose_version)."
 fi
 echo "docker compose $compose_version"
 
@@ -92,6 +93,10 @@ done
 if [[ " $COMPOSE_FILES " == *" docker-compose.ec2.yml "* ]]; then
     { [ -f .env ] && has_key .env RDS_DATABASE_URL; } || fail "레포 루트 .env 에 RDS_DATABASE_URL 이 없습니다."
     echo ".env RDS_DATABASE_URL: 있음"
+    # HTTPS(#153) 이후 프론트는 같은 주소의 /api 를 부른다. 예전 값(http://IP:8000)이 남아 있으면 8000 이 닫혀서 API 가 안 됨
+    if has_key .env FRONTEND_API_URL; then
+        echo "⚠️  .env 에 FRONTEND_API_URL 이 있습니다. HTTPS 적용 후에는 지우는 게 기본입니다 (docs/deploy-ec2.md HTTPS 참고)."
+    fi
 fi
 
 # ---------------------------------------------------------------- 3
@@ -112,7 +117,11 @@ dc run --rm server alembic current
 step "6/7 docker compose up -d + 상태 확인"
 dc up -d
 running="$(dc ps --status running --services)"
-for service in server frontend; do
+services=(server frontend)
+if [[ " $COMPOSE_FILES " == *" docker-compose.ec2.yml "* ]]; then
+    services+=(caddy)  # HTTPS 리버스 프록시 (#153)
+fi
+for service in "${services[@]}"; do
     if grep -qx "$service" <<<"$running"; then
         echo "$service: running"
     else
