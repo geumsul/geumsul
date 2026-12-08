@@ -7,7 +7,19 @@ import { StatusBadge } from '../components/StatusBadge';
 import { AsyncView, EmptyState } from '../components/StateView';
 import type { PageKey } from '../layouts/DashboardLayout';
 
-/** 최근 7일 판매 선 그래프. y축 범위는 데이터 보고 정함 */
+/**
+ * 그래프에 쓸 날들 (#123). 서버 weekly_sales = 최근 7일 (오래된 날 → 오늘, 판매 없는 날 0)
+ * 오늘은 보통 판매 업로드 전이라 0 → 그대로 그리면 마지막에 뚝 떨어져 보여서, 오늘(마지막 날)이 0이면 빼고 어제까지 그림
+ * 서버 날짜 기준(UTC/한국)에 상관없이 동작하게 날짜 비교 대신 "마지막 날"로 판단
+ */
+function salesTrend(sales: DashboardSummary['weeklySales']) {
+  const sorted = [...sales].sort((a, b) => a.date.localeCompare(b.date));
+  const last = sorted[sorted.length - 1];
+  const todayEmpty = !!last && !(last.amount > 0);
+  return { days: todayEmpty ? sorted.slice(0, -1) : sorted, todayEmpty };
+}
+
+/** 최근 판매 선 그래프. y축 범위는 데이터 보고 정함 */
 function SalesLineChart({ sales }: { sales: DashboardSummary['weeklySales'] }) {
   const width = 700, height = 230, left = 52, right = 20, top = 30, bottom = 40;
   const values = sales.map((entry) => entry.amount);
@@ -21,7 +33,7 @@ function SalesLineChart({ sales }: { sales: DashboardSummary['weeklySales'] }) {
   const y = (value: number) => top + ((max - value) / (max - min)) * (height - top - bottom);
   const points = sales.map((entry, index) => `${x(index)},${y(entry.amount)}`).join(' ');
   const last = sales[sales.length - 1];
-  return <div className="sales-chart-wrap"><svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="최근 7일 판매 금액 선 그래프">
+  return <div className="sales-chart-wrap"><svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`최근 ${sales.length}일 판매 금액 선 그래프`}>
     <defs><linearGradient id="salesArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#3b82e6" stopOpacity=".22" /><stop offset="100%" stopColor="#3b82e6" stopOpacity=".01" /></linearGradient></defs>
     {ticks.map((value) => <g key={value}><line x1={left} x2={width - right} y1={y(value)} y2={y(value)} stroke="#e9edf2" strokeDasharray="3 4" /><text x={left - 10} y={y(value) + 3} textAnchor="end">{formatManwon(value)}</text></g>)}
     <polygon points={`${left},${height - bottom} ${points} ${x(sales.length - 1)},${height - bottom}`} fill="url(#salesArea)" />
@@ -40,7 +52,9 @@ export function HomePage({ user, onNavigate }: { user: User | null; onNavigate: 
   return <div className="content home-dashboard">
     <AsyncView state={summary}>
       {(data) => {
-        const salesTotal = data.weeklySales.reduce((sum, entry) => sum + entry.amount, 0);
+        const trend = salesTrend(data.weeklySales);
+        const hasSales = trend.days.some((entry) => entry.amount > 0); // 7일 내내 0이면 빈 화면
+        const salesTotal = trend.days.reduce((sum, entry) => sum + entry.amount, 0);
         return <>
           <section className="home-welcome">
             <div><p>{formatDate(today)} {formatWeekday(today)}</p><h1>안녕하세요, {user?.name ?? ''}님</h1><span>오늘 매장 운영에 필요한 내용을 한눈에 확인하세요.</span></div>
@@ -86,12 +100,10 @@ export function HomePage({ user, onNavigate }: { user: User | null; onNavigate: 
               </>}
             </article>
             <article className="home-section-card sales-trend-card">
-              <div className="home-card-heading"><div><h2>{data.weeklySales.length > 0 ? '최근 7일 판매 추이' : '판매 현황'}</h2><p>{data.weeklySales.length > 0 ? '일별 총 판매 금액을 보여드려요.' : '올린 판매 데이터 기준이에요.'}</p></div>{data.weeklySales.length > 0 && <div className="sales-trend-total"><span>7일 총 판매</span><strong>{formatNumber(Math.round(salesTotal / 10000))}<small>만원</small></strong></div>}</div>
-              {data.weeklySales.length === 0 && data.todaySalesRevenue !== null
-                ? <EmptyState icon="check" title={`오늘 판매 금액 ${formatNumber(data.todaySalesRevenue)}원`} description="일별 추이 그래프는 준비 중이에요." />
-                : data.weeklySales.length === 0
-                ? <EmptyState icon="upload" title="판매 데이터가 없어요" description="판매 데이터를 올리면 추이 그래프가 보여요." action={<button type="button" onClick={() => onNavigate('sales')}>판매 데이터 올리기</button>} />
-                : <><div className="trend-summary"><span><i /> 일별 판매 금액</span></div><SalesLineChart sales={data.weeklySales} /></>}
+              <div className="home-card-heading"><div><h2>{hasSales ? `최근 ${trend.days.length}일 판매 추이` : '최근 7일 판매 추이'}</h2><p>{!hasSales ? '올린 판매 데이터 기준이에요.' : trend.todayEmpty ? '오늘 판매는 아직 올리기 전이라 어제까지 보여드려요.' : '일별 총 판매 금액을 보여드려요.'}</p></div>{hasSales && <div className="sales-trend-total"><span>{trend.days.length}일 총 판매</span><strong>{formatNumber(Math.round(salesTotal / 10000))}<small>만원</small></strong></div>}</div>
+              {hasSales
+                ? <><div className="trend-summary"><span><i /> 일별 판매 금액</span></div><SalesLineChart sales={trend.days} /></>
+                : <EmptyState icon="upload" title="최근 7일 판매 데이터가 없어요" description="판매 데이터를 올리면 일별 판매 추이 그래프가 보여요." action={<button type="button" onClick={() => onNavigate('sales')}>판매 데이터 올리기</button>} />}
             </article>
           </section>
           <section className="home-footer-note"><Icon name="sparkle" size={18} /><div><strong>오더핏 AI가 매일 오전 6시에 발주 초안을 만들어요</strong><p>판매 데이터와 재고를 꾸준히 등록할수록 추천이 더 정확해집니다.</p></div><button onClick={() => onNavigate('sales')}>판매 데이터 업로드 <Icon name="chevron" size={15} /></button></section>
