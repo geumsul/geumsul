@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -11,9 +11,14 @@ DraftStatus = Literal["PENDING", "APPROVED", "REJECTED", "EXPIRED"]
 
 
 class ExplanationFactor(BaseModel):
-    feature: str                    # 요인 키 (예: "forecast_demand", "menu:아메리카노", "current_stock")
+    feature: str                    # 요인 키 (예: "forecast_demand", "menu:아메리카노", "current_stock", "event:GROUP_ORDER")
     label: str                      # 화면에 보여줄 설명 (예: "아메리카노 예측 120잔")
     effect: Optional[float] = None  # 추천 수량에 준 영향 (+ 늘림 / - 줄임, 재료 단위)
+    # ---- 매장 일정 요인(event:*)에만 있음 (#141) ----
+    event_type: Optional[str] = None   # GROUP_ORDER / EVENT / CLOSED
+    event_date: Optional[date] = None  # 일정 날짜
+    category: Optional[str] = None     # 메뉴 분류 (휴무는 null)
+    menu_qty: Optional[float] = None   # 일정으로 더해지거나(+) 빠진(−) 메뉴 개수
 
 
 class ExplanationModel(BaseModel):
@@ -111,6 +116,14 @@ class SkippedMenu(BaseModel):
     menu_name: str
 
 
+class DraftWarning(BaseModel):
+    """초안은 만들었지만 사장님 확인이 필요한 것 (#141)."""
+    code: str                 # EVENT_ON_CLOSED_DAY = 휴무일에 단체 주문·행사가 같이 등록됨 → 휴무(0)로 계산
+    message: str              # 화면에 그대로 보여줄 문장
+    event_date: Optional[date] = None
+    event_ids: List[int] = []  # 관련 일정 id (휴무 일정 + 무시된 일정)
+
+
 class DraftGenerateResult(BaseModel):
     """POST /order-drafts/generate 응답 (#65)."""
     message: str
@@ -119,6 +132,7 @@ class DraftGenerateResult(BaseModel):
     skipped_menus: List[SkippedMenu] = []       # 예측이 없어 계산에서 빠진 메뉴
     reset_item_ids: List[int] = []              # 추천이 바뀌어 사장님 수정값을 초기화한 품목 id (#78)
     expired_draft_ids: List[int] = []           # 이번에 만료(EXPIRED) 처리한 이전 날짜 대기 초안 id (#79)
+    warnings: List[DraftWarning] = []           # 확인이 필요한 일정 등 (#141)
 
 
 class DraftApproveResponse(OrderDraftResponse):

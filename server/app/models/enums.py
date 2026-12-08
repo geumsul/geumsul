@@ -30,6 +30,13 @@ class DraftItemLogChangeType(str, enum.Enum):
     REGENERATE_RESET = "REGENERATE_RESET"  # 재생성 때 추천 수량이 바뀌어 사장님 수정값을 초기화함 (서버가 기록)
 
 
+class StoreEventType(str, enum.Enum):
+    """매장 일정 유형 (#141). 판매 기록만으로는 알 수 없는 일정을 사장님이 미리 입력한다."""
+    GROUP_ORDER = "GROUP_ORDER"  # 단체 주문: 그 날짜·메뉴 분류 예측에 +수량 (메뉴 개수)
+    EVENT = "EVENT"              # 행사: 그 날짜·메뉴 분류 예측 × 배율
+    CLOSED = "CLOSED"            # 휴무: 그 날짜 매장 전체 예측 0
+
+
 # 화면 표시용 한글 이름 (GET /products/options 응답)
 PRODUCT_UNIT_LABELS = {
     ProductUnit.G: "g",
