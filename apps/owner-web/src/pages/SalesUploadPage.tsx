@@ -125,7 +125,7 @@ export function SalesUploadPage() {
       <section className="upload-history-card">
         <div className="history-heading"><div><h2>최근 업로드 이력</h2><p>최근 30일간 업로드한 판매 데이터예요.</p></div></div>
         <AsyncView state={history} isEmpty={(list) => list.length === 0}
-          empty={<EmptyState icon="upload" title="아직 올린 판매 데이터가 없어요" description="CSV 양식을 받아서 첫 메뉴 판매 데이터를 올려보세요." />}>
+          empty={<EmptyState icon="upload" title="아직 올린 판매 데이터가 없어요" description="CSV 양식을 받아 메뉴 판매 데이터를 채운 뒤 위에서 올려주세요." action={<button type="button" onClick={downloadTemplate}>CSV 양식 받기</button>} />}>
           {(list) => (
             <table className="history-table">
               <thead><tr><th>업로드 일시</th><th>파일명</th><th className="right">전체 행</th><th className="right">저장됨</th><th className="right">오류 행</th><th>처리 상태</th></tr></thead>

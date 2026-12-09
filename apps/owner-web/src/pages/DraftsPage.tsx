@@ -190,7 +190,7 @@ function DraftDetailView({ draftId, generated, onBack, onChanged }: { draftId: n
             )}
             <section className="draft-detail-card">
               <div className="draft-table-heading"><div><h2>추천 품목</h2><span>총 {current.items.length}개 품목</span></div><p><i /> 행을 클릭하면 AI 예측 근거를 볼 수 있어요.</p></div>
-              {current.items.length === 0 ? <EmptyState icon="draft" title="추천할 품목이 없어요" description="재고가 충분해서 이번엔 발주할 게 없어요." /> : (
+              {current.items.length === 0 ? <EmptyState icon="draft" title="추천할 품목이 없어요" description="지금 재고로 충분해서 이번에는 발주할 품목이 없어요." /> : (
                 <table className="draft-detail-table">
                   <thead><tr><th>품목명</th><th className="right">현재고</th><th className="right">예측 수요</th><th className="right">추천 수량</th><th className="right">최종 수량</th><th>단위</th><th>거래처</th><th /></tr></thead>
                   <tbody>{current.items.map((item) => {
@@ -345,7 +345,7 @@ export function DraftsPage({ onChanged }: { onChanged?: () => void }) {
         </div>
       )}
       <AsyncView state={drafts} isEmpty={(list) => list.length === 0}
-        empty={<EmptyState icon="draft" title="아직 만들어진 발주 초안이 없어요" description="AI 초안 새로 만들기를 누르면 판매 예측과 재고로 발주 초안을 만들어줘요."
+        empty={<EmptyState icon="draft" title="아직 만들어진 발주 초안이 없어요" description="'AI 초안 새로 만들기'를 누르면 판매 예측과 현재 재고로 발주 초안을 만들어요."
           action={<button type="button" disabled={generating} onClick={() => void generate()}><Icon name="sparkle" size={16} /> {generating ? '만드는 중...' : 'AI 초안 새로 만들기'}</button>} />}>
         {(list) => {
           const countOf = (status: DraftStatus) => list.filter((draft) => draft.status === status).length;
@@ -362,7 +362,7 @@ export function DraftsPage({ onChanged }: { onChanged?: () => void }) {
               </button>
             ))}</div>
             <section className="draft-cards">
-              {visible.length === 0 && <EmptyState icon="draft" title="해당 상태의 초안이 없어요" />}
+              {visible.length === 0 && <EmptyState icon="draft" title="해당 상태의 초안이 없어요" description="다른 상태를 골라보세요." action={<button type="button" onClick={() => setFilter('all')}>전체 초안 보기</button>} />}
               {visible.map((draft) => <article key={draft.id} className={`draft-card draft-${DRAFT_STATUS_LABEL[draft.status]}`}>
                 <div className="draft-date"><span>{formatDayOfMonth(dateOf(draft))}</span><p><strong>{formatDate(dateOf(draft))}</strong><small>{draft.targetDate ? `${formatWeekday(draft.targetDate)} 입고 · ` : ''}{formatRelative(draft.createdAt)} 생성</small>
                   {draft.status === 'pending' && !!draft.resetCount && <em className="reset-chip"><Icon name="refresh" size={12} /> 수정값 초기화 {draft.resetCount}개</em>}</p></div>

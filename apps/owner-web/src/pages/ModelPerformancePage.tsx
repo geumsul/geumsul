@@ -188,7 +188,7 @@ function BacktestCard({ models, defaultId }: { models: ModelVersion[]; defaultId
           <small>{dot(points[0].ds)} ~ {dot(points[points.length - 1].ds)} · {points.length}일</small>
         </div>
         <div className="perf-chart-wrap"><BacktestChart key={chosen.id} points={points} /></div>
-      </> : <EmptyState icon="chart" title="백테스트 데이터가 없어요" description="모델을 다시 학습하면 날짜별 실제·예측 값이 여기에 나와요." />}
+      </> : <EmptyState icon="chart" title="백테스트 데이터가 없어요" description="등록된 모델에 날짜별 실제·예측 값이 아직 없어요." />}
     </section>
   );
 }
@@ -203,7 +203,7 @@ export function ModelPerformancePage() {
       <PageHeading title="예측 성능" description="AI가 메뉴 판매량을 얼마나 정확하게 예측하는지 보여줘요." />
       <AsyncView state={versions}
         isEmpty={(list) => !list.some((model) => model.isActive)}
-        empty={<section className="perf-card"><EmptyState icon="chart" title="아직 사용 중인 예측 모델이 없어요" description="모델 학습이 끝나면 여기서 성능을 확인할 수 있어요." /></section>}>
+        empty={<section className="perf-card"><EmptyState icon="chart" title="아직 예측 모델 정보가 없어요" description="예측 모델이 학습·등록되면 평균 오차와 백테스트 결과가 여기에 나와요." /></section>}>
         {(list) => {
           const active = list.filter((model) => model.isActive);
           // Maven 먼저, 데이터셋 없는 모델은 맨 뒤 "기타"
