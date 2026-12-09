@@ -107,6 +107,21 @@ def test_own_average_counts_from_first_sale_day(client):
     )
 
 
+def test_single_menu_category_uses_own_average(client):
+    """신규 매장에서 분류에 메뉴가 1개뿐이어도 자기 판매가 있으면 skipped 되지 않고 자기 평균."""
+    headers, store_id, bean = setup(client)
+    cake = menu(client, headers, "케이크", "디저트", bean, 5)  # 디저트 메뉴는 이것 하나
+    add_sales(store_id, cake, past(5), 8)
+
+    body = generate(client, headers)
+    assert body["skipped_menus"] == []
+    item = item_of(body, bean)
+    assert item["forecast_qty"] == 120  # 8 × 3일 × 5g
+    [basis] = item["explanation"]["cold_start_basis"]
+    assert (basis["method"], basis["category"], basis["daily_qty"]) == ("OWN_AVERAGE", "디저트", 8)
+    assert "최근 판매 평균" in factor(item, "menu:케이크")["label"]
+
+
 def test_own_average_without_category(client):
     headers, store_id, bean = setup(client)
     no_category = create_menu(client, headers, "분류없음", None, [{"product_id": bean, "quantity": 5}])
