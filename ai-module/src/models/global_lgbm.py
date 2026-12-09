@@ -18,9 +18,17 @@ import pandas as pd
 CALENDAR_FEATURES = ["store_id", "item", "dow", "is_weekend", "day", "month", "t"]
 LAG_FEATURES = ["lag_7", "lag_14", "rmean_7", "rmean_28"]
 
+# #139 피처 추가 실험: calendar 에 하나씩만 더해서 비교한다
+MONTH_EDGE_FEATURES = ["is_month_start", "is_month_end"]  # 월초 3일·월말 3일 (월급날 전후 수요 변화 가정)
+HOLIDAY_FEATURES = ["is_holiday"]                         # src/features/external.py (지역을 아는 데이터셋만)
+WEATHER_FEATURES = ["temp_max", "precip"]                 # src/features/external.py (실험만, 서비스 반영 안 함)
+
 FEATURE_SETS = {
     "calendar": CALENDAR_FEATURES,
     "calendar+lag": CALENDAR_FEATURES + LAG_FEATURES,
+    "calendar+month_edge": CALENDAR_FEATURES + MONTH_EDGE_FEATURES,
+    "calendar+holiday": CALENDAR_FEATURES + HOLIDAY_FEATURES,
+    "calendar+weather": CALENDAR_FEATURES + WEATHER_FEATURES,
 }
 CATEGORICAL = ["store_id", "item"]
 
@@ -50,6 +58,8 @@ def make_features(daily: pd.DataFrame, level: str) -> pd.DataFrame:
     df["day"] = df["sale_date"].dt.day
     df["month"] = df["sale_date"].dt.month
     df["t"] = (df["sale_date"] - df["sale_date"].min()).dt.days  # 전체 추세용 날짜 순번
+    df["is_month_start"] = (df["day"] <= 3).astype(int)                                # #139 월초 3일
+    df["is_month_end"] = (df["day"] > df["sale_date"].dt.days_in_month - 3).astype(int)  # #139 월말 3일
 
     # 최근 판매량 피처 (7일 이상 과거만)
     grouped = df.groupby(["store_id", "item"])["quantity"]
