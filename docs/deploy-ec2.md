@@ -14,11 +14,11 @@ bash scripts/deploy_ec2.sh
 | 단계 | 내용 |
 |---|---|
 | 1/7 git pull | `git pull --ff-only` (충돌 나면 멈춤). 받은 커밋 목록 출력 |
-| 2/7 사전 검사 | `curl`, Docker Compose 2.24.4 이상, `server/.env`의 `INTERNAL_API_TOKEN`·`CORS_ORIGINS`, 루트 `.env`의 `RDS_DATABASE_URL` **존재 여부만** 확인 (값은 출력 안 함). 루트 `.env`에 `FRONTEND_API_URL`이 남아 있으면 경고 (#153) |
+| 2/7 사전 검사 | `curl`, Docker Compose 2.24 이상, `server/.env`의 `INTERNAL_API_TOKEN`·`CORS_ORIGINS`, 루트 `.env`의 `RDS_DATABASE_URL` **존재 여부만** 확인 (값은 출력 안 함) |
 | 3/7 build | `docker compose -f docker-compose.yml -f docker-compose.ec2.yml build` + AI 예측 배치 이미지 `--profile batch build ai-batch` (#149) |
 | 4/7 alembic upgrade head | 새 이미지로 일회용 컨테이너를 띄워 RDS 마이그레이션. 실패하면 기존 서버는 그대로 둔 채 멈춤 |
 | 5/7 alembic current | 현재 리비전 출력 (`... (head)` 이면 정상) |
-| 6/7 up -d + 상태 확인 | `server`, `frontend`, `caddy`(EC2, #153) 컨테이너가 running 인지 확인 |
+| 6/7 up -d + 상태 확인 | `server`, `frontend` 컨테이너가 running 인지 확인 |
 | 7/7 health check | `http://localhost:8000/api/v1/health` 가 응답할 때까지 최대 60초 대기 |
 
 실패하면 이렇게 나옵니다.
@@ -43,52 +43,6 @@ bash scripts/deploy_ec2.sh
 
 예: `SKIP_PULL=1 bash scripts/deploy_ec2.sh`
 
-# HTTPS (Caddy, #153)
-
-`docker-compose.ec2.yml`의 **caddy** 컨테이너가 80·443을 받아서 `/api/*`·`/docs`·`/redoc`·`/openapi.json`은 server로, 나머지는 frontend로 보냅니다. 설정 파일은 `infra/caddy/Caddyfile`입니다.
-
-| 주소 | 내용 |
-|---|---|
-| `https://orderfit.duckdns.org` | 기본 주소. Let's Encrypt 인증서를 Caddy가 **자동 발급·갱신** (`caddy-data` 볼륨에 저장) |
-| `http://orderfit.duckdns.org` | `https://`로 자동 이동 |
-| `http://43.202.249.225` | **비상용** IP 접속 (암호화 안 됨). 도메인·인증서 문제가 생겼을 때만. 발표 후 Caddyfile의 IP 블록 삭제 예정 |
-| `:8000` | 외부에서 닫힘. EC2 안(`127.0.0.1:8000`)에서만 열림 (헬스 체크·내부용) |
-
-- 프론트는 빌드할 때 API 주소를 `/`(같은 주소)로 받아서 지금 접속한 주소의 `/api`를 부릅니다. 도메인으로 들어오든 IP로 들어오든 CORS가 필요 없습니다.
-- server는 Caddy가 보낸 `X-Forwarded-Proto`를 믿도록 `FORWARDED_ALLOW_IPS=*` (리다이렉트 주소가 `https://`로 나가게). 8000이 외부에 닫혀 있어서 안전합니다.
-
-## 처음 1번 설정
-
-1. **DuckDNS**: https://www.duckdns.org 에 로그인 → 서브도메인 `orderfit` 추가 → current ip에 EC2 탄력적 IP `43.202.249.225` 입력 → update ip
-   ```bash
-   getent hosts orderfit.duckdns.org      # 43.202.249.225 가 나와야 함 (EC2에서)
-   ```
-2. **EC2 보안그룹 인바운드**: 80(TCP), 443(TCP), 443(UDP, HTTP/3) 열기. **8000은 닫기**. 80은 인증서 발급(HTTP 확인)과 https 이동에 필요하므로 닫지 않습니다.
-3. **루트 `.env`**: 예전 안내로 넣은 `FRONTEND_API_URL=http://...:8000`이 있으면 지웁니다 (8000이 닫혀서 API가 안 됨)
-   ```bash
-   grep -c '^FRONTEND_API_URL=' .env      # 0 이면 없음 (값은 안 보임)
-   sed -i '/^FRONTEND_API_URL=/d' .env    # 있으면 삭제
-   ```
-4. **`server/.env`의 `CORS_ORIGINS`**에 `https://orderfit.duckdns.org,http://43.202.249.225`를 추가합니다 (같은 주소 호출이라 필수는 아니지만 다른 곳에서 부를 때 대비)
-5. 배포: `bash scripts/deploy_ec2.sh` (caddy 컨테이너까지 확인)
-
-## 확인
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.ec2.yml logs --tail 30 caddy   # "certificate obtained successfully" 가 보이면 발급 완료
-curl -sI http://orderfit.duckdns.org | head -n 3            # 308 + Location: https://orderfit.duckdns.org/
-curl -s https://orderfit.duckdns.org/api/v1/health          # 서버 응답
-curl -sI https://orderfit.duckdns.org | head -n 1           # 200 (프론트)
-curl -s -o /dev/null -w '%{http_code}\n' --max-time 3 http://43.202.249.225:8000/api/v1/health   # 내 PC에서: 응답 없음(000)이어야 함
-```
-
-브라우저에서 `https://orderfit.duckdns.org` → 로그인 → F12 Network 탭에서 API 요청이 `https://orderfit.duckdns.org/api/v1/...`로 나가는지 확인합니다.
-
-## 문제가 생기면
-
-- **인증서 발급 실패**: 도메인이 EC2 IP를 가리키는지(1번), 80·443이 열려 있는지(2번) 확인 후 `docker compose ... restart caddy`. Let's Encrypt는 실패가 반복되면 한동안 발급을 막으므로 원인을 고치고 다시 시도합니다.
-- **`caddy-data` 볼륨은 지우지 않습니다** (인증서가 들어 있음. 지우면 다시 발급받고, 자주 지우면 발급 횟수 제한에 걸림).
-- 급할 때는 비상용 `http://43.202.249.225`로 접속합니다.
 # 매일 예측·초안 자동 생성 (scripts/run_daily_forecast.sh, #149)
 
 매일 06:00 KST에 **AI 예측(ai-batch 컨테이너) → 예측 적재 → 데모 매장 발주 초안 생성**을 실행합니다. 서버(`deploy_ec2.sh`)가 떠 있어야 합니다.
