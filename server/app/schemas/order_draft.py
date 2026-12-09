@@ -29,15 +29,21 @@ class ExplanationModel(BaseModel):
 
 
 class ColdStartBasis(BaseModel):
-    """콜드스타트 메뉴의 대체 수요 기준 (#143). 같은 분류 다른 메뉴들의 최근 하루 평균 판매량."""
+    """콜드스타트 메뉴의 대체 수요 기준 (#143).
+
+    method
+    - OWN_AVERAGE: 이 메뉴의 최근 판매 평균 (판매가 있는 메뉴)
+    - CATEGORY_AVERAGE: 같은 분류 다른 메뉴들의 최근 평균 (판매가 아예 없는 신메뉴)
+    """
     menu_id: int
     menu_name: str
-    category: str        # 평균을 낸 분류 (menus.category)
+    method: str                     # OWN_AVERAGE / CATEGORY_AVERAGE
+    category: Optional[str] = None  # 메뉴 분류 (OWN_AVERAGE 는 분류가 없을 수 있음)
     history_days: int    # 이 메뉴의 판매 기록 날짜 수 (14 미만)
-    period_from: date    # 평균 기간 시작 (오늘 − 14)
+    period_from: date    # 평균 기간 시작 (OWN: 이 메뉴 첫 판매일, CATEGORY: 오늘 − 14)
     period_to: date      # 평균 기간 끝 (어제)
-    sales_days: int      # 평균 기간 중 매장 판매 기록이 있는 날짜 수 (나누는 일수)
-    menu_count: int      # 평균에 쓴 같은 분류 메뉴 수
+    sales_days: int      # 나눈 일수 = 평균 기간 중 매장 판매 기록이 있는 날짜 수
+    menu_count: int      # 평균에 쓴 메뉴 수 (OWN 은 1)
     daily_qty: float     # 메뉴 1개 하루 평균 판매량 = 이 메뉴의 하루 예측
 
 
@@ -47,7 +53,7 @@ class Explanation(BaseModel):
     # 판매 이력이 부족해 대체 방식으로 예측한 메뉴가 섞였으면 true
     # (AI 가 붙인 forecasts.is_cold_start, 또는 #143 분류 평균)
     cold_start: bool = False
-    cold_start_basis: List[ColdStartBasis] = []  # 분류 평균을 쓴 메뉴별 기준 (#143). 없으면 []
+    cold_start_basis: List[ColdStartBasis] = []  # 대체 수요(자기 평균·분류 평균)를 쓴 메뉴별 기준 (#143). 없으면 []
     # 쓴 예측 모델 (#119). 예측 없이 안전재고만으로 들어간 품목, 모델이 섞인 품목, #119 이전 초안은 null
     model: Optional[ExplanationModel] = None
 

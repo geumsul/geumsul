@@ -17,11 +17,13 @@
 - store_events: 사장님이 입력한 매장 일정 (#141) → 메뉴별·날짜별 예측에 반영 (apply_store_events)
 
 콜드스타트 (#143, 자세한 규칙은 cold_start_service)
-- 판매 기록이 있는 날짜 수가 14일 미만인 메뉴는 AI 예측 대신 같은 분류 다른 메뉴들의 최근 14일 하루 평균을 쓴다
-- 분류가 없거나 같은 분류에 최근 판매가 없으면 원래대로 (AI 예측, 없으면 skipped_menus)
+- 판매 기록이 있는 날짜 수가 14일 미만인 메뉴는 AI 예측 대신 최근 14일 판매로 하루 수요를 계산한다
+  - 자기 판매가 있으면 자기 평균 (OWN_AVERAGE)
+  - 자기 판매가 아예 없는 신메뉴만 같은 분류 다른 메뉴들의 평균 (CATEGORY_AVERAGE)
+- 둘 다 못 하면 원래대로 (AI 예측, 없으면 skipped_menus)
 - 대체 수요를 쓴 메뉴가 들어간 품목은 explanation.cold_start = true,
-  explanation.cold_start_basis 에 메뉴별 기준(분류, 평균 기간, 매장 판매일 수, 평균에 쓴 메뉴 수, 하루 평균)
-- 메뉴 요인 label 에 "○○ 분류 평균" 을 붙인다
+  explanation.cold_start_basis 에 메뉴별 기준(방식, 분류, 평균 기간, 판매일 수, 평균에 쓴 메뉴 수, 하루 평균)
+- 메뉴 요인 label 에 "최근 판매 평균" 또는 "○○ 분류 평균" 을 붙인다
 - explanation.model 은 AI 예측을 쓴 메뉴의 모델만 본다 (대체 수요는 모델 없음)
 - 일정(#141)은 대체 수요에도 똑같이 반영된다
 
@@ -77,7 +79,7 @@ from app.models.order_draft_item_log import OrderDraftItemLog
 from app.models.product import Product
 from app.models.store_event import StoreEvent
 from app.schemas.common import format_quantity
-from app.services.cold_start_service import ColdStartService
+from app.services.cold_start_service import OWN_AVERAGE, ColdStartService
 from app.services.dashboard_service import kst_start_utc, today_kst
 from app.services.order_draft_service import OrderDraftService
 from app.services.order_view import draft_views
@@ -285,6 +287,15 @@ def _event_factor(key: tuple, menu_qty: Decimal, amount: Decimal) -> dict:
     }
 
 
+def _fallback_source(basis: dict | None) -> str | None:
+    """콜드스타트 메뉴 요인 label 에 붙일 출처 (#143). 대체 수요를 안 썼으면 None."""
+    if not basis:
+        return None
+    if basis["method"] == OWN_AVERAGE:
+        return "최근 판매 평균"
+    return f"{basis['category']} 분류 평균"
+
+
 def _model_info(models: set[tuple[str, str, str]]) -> dict | None:
     """품목 계산에 쓴 예측 모델 (#119). 모델이 1개면 {name, version, algorithm}, 없거나 섞였으면 None."""
     if len(models) != 1:
@@ -343,7 +354,7 @@ class DraftGenerationService:
         longest = max((_period_days(p) for p in products.values()), default=1)
         end = today + timedelta(days=longest - 1)
         forecasts = DraftGenerationService._load_forecasts(db, store_id, [m.id for m in menus], today, end)
-        # 1-0. 콜드스타트 (#143): 판매 기록 14일 미만 메뉴는 같은 분류 최근 평균으로
+        # 1-0. 콜드스타트 (#143): 판매 기록 14일 미만 메뉴는 자기 평균, 판매가 없으면 같은 분류 평균으로
         forecasts, cold_basis = ColdStartService.apply(db, store_id, menus, forecasts, today, end)
         skipped_menus = [{"menu_id": m.id, "menu_name": m.name} for m in menus if not forecasts.get(m.id)]
 
@@ -357,7 +368,7 @@ class DraftGenerationService:
 
         # 2. 품목별 예측 재료 수요 (+ 메뉴별 기여, 콜드 스타트 여부)
         demand: dict[int, Decimal] = defaultdict(Decimal)
-        # (메뉴명, 예측 판매량, 재료량, 분류 평균을 썼으면 분류명)
+        # (메뉴명, 예측 판매량, 재료량, 대체 수요를 썼으면 label 에 붙일 출처)
         contributions: dict[int, list[tuple[str, Decimal, Decimal, str | None]]] = defaultdict(list)
         cold_start: set[int] = set()
         cold_start_basis: dict[int, list[dict]] = defaultdict(list)  # 품목별 콜드스타트 기준 (#143)
@@ -386,7 +397,7 @@ class DraftGenerationService:
                     base_qty = sum((base[day][0] for day in base_days), Decimal("0"))
                     fallback = cold_basis.get(menu.id)
                     contributions[product.id].append(
-                        (menu.name, base_qty, base_qty * per_unit, fallback["category"] if fallback else None)
+                        (menu.name, base_qty, base_qty * per_unit, _fallback_source(fallback))
                     )
                     if any(base[day][1] for day in base_days):
                         cold_start.add(product.id)
@@ -433,8 +444,8 @@ class DraftGenerationService:
             unit = _unit_label(product)
             factors = []
             ranked = sorted(contributions.get(pid, []), key=lambda c: c[2], reverse=True)
-            for name, menu_qty, amount, category in ranked[:TOP_MENU_FACTORS]:
-                source = f", {category} 분류 평균" if category else ""
+            for name, menu_qty, amount, fallback_source in ranked[:TOP_MENU_FACTORS]:
+                source = f", {fallback_source}" if fallback_source else ""
                 factors.append({
                     "feature": f"menu:{name}",
                     "label": f"{name} 예측 {format_quantity(menu_qty)}개 ({_period_days(product)}일{source})",
