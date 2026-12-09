@@ -34,7 +34,7 @@ import numpy as np
 import pandas as pd
 
 from src.models.global_lgbm import CATEGORICAL, FEATURE_SETS, LGBM_PARAMS, make_features
-from src.models.prophet_predictor import make_model_version, to_bulk_payloads  # #72 적재 바디 변환 함수 재사용
+from src.models.payload import make_model_version, to_bulk_payloads  # #72 와 같은 형식, prophet 없이 (#149)
 
 KST = timezone(timedelta(hours=9))
 FEATURE_SET = "calendar"  # 비교 실험에서 가장 좋았던 세트
@@ -167,8 +167,7 @@ def to_payload(rows: pd.DataFrame, metrics: dict, server_name: str, algorithm: s
     (학습용 가상 매장 번호와 서버 데모 매장 번호가 달라서, 넣으면 스크립트가 적재를 멈춘다)
     """
     version = datetime.now(KST).strftime("%Y.%m.%d")
-    model_version = make_model_version(version=version, metrics=metrics)
-    model_version.update(name=server_name, algorithm=algorithm)
+    model_version = make_model_version(name=server_name, algorithm=algorithm, version=version, metrics=metrics)
     forecast_df = rows.assign(store_id=DEMO_STORE_ID, is_cold_start=False)
     payload = to_bulk_payloads(forecast_df, model_version)[0]
     payload.pop("store_id")
