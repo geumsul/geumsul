@@ -2,7 +2,6 @@
  * API 공통 설정
  * - VITE_USE_MOCK: true(기본값)면 mock, false면 실제 백엔드로 요청
  * - VITE_API_BASE_URL: 백엔드 주소 (기본 http://localhost:8000). /api/v1은 여기서 붙임
- *   "/" 이면 지금 접속한 주소의 /api/v1 을 부름 (EC2: Caddy 가 /api 를 서버로 보냄, #153)
  * 화면 코드는 여기 말고 api/ 안의 함수(itemsApi.list 같은 거)만 부르면 됨
  */
 
@@ -69,6 +68,7 @@ const NUMERIC_KEYS = new Set([
   'packSize', 'unitPrice', 'totalAmount', 'actualQuantity', 'minOrderQuantity',
   'previousAdjustedQuantity', 'adjustedBaseQuantity', 'forecastQty', 'currentStock',
   'orderCount', 'pendingCount', // 발주 이번 달 집계 (#124)
+  'multiplier', 'menuQty', 'effect', // 매장 일정·초안 일정 요인 (#142)
 ]);
 
 function fromServer(value: unknown): unknown {

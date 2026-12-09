@@ -137,6 +137,19 @@ export type DraftSummary = {
   model?: DraftModel | null;
 };
 
+/** 일정이 초안 품목에 준 영향 (#141 explanation.factors 의 event:* 요인) */
+export type DraftEventFactor = {
+  type: StoreEventType;
+  label: string; // 서버 문구 그대로 (예: "12/10 단체 주문 40개 (커피) 중 +40개 반영")
+  effect: number; // 늘거나(+) 준(−) 재료량 (품목 단위)
+  menuQty: number | null; // 늘거나 준 메뉴 개수
+  eventDate: string | null;
+  category: string | null; // 휴무는 null
+};
+
+/** 추천 근거: 예측 재료량(menu:* effect 합) + 일정 요인 */
+export type DraftBasis = { forecast: number | null; events: DraftEventFactor[] };
+
 /** 발주 초안 예측 모델 (서버 model_name / model_version / algorithm) */
 export type DraftModel = { name: string; version: string | null; algorithm: string | null };
 
@@ -168,6 +181,11 @@ export type DraftItem = {
    */
   adjustmentReset?: boolean;
   previousAdjusted?: number | null; // 서버 previous_adjusted_quantity
+  /**
+   * 추천 수량 근거 (#142): 원래 AI 예측 재료량 + 매장 일정(단체 주문·행사·휴무)으로 늘거나 준 재료량
+   * 서버 explanation.factors 의 menu:* (예측) 과 event:* (일정, #141) 를 나눠 담음. 둘 다 없으면 undefined
+   */
+  basis?: DraftBasis;
 };
 
 export type DraftDetail = DraftSummary & { items: DraftItem[] };
@@ -179,6 +197,37 @@ export type DraftGenerateResult = {
   draftId: number | null; // 만들어지거나 갱신된 초안. 부족한 재료가 없고 오늘 초안도 없으면 null
   skippedMenus: string[]; // 예측이 없어 계산에서 빠진 메뉴 이름
   resetCount: number; // 추천이 바뀌어 사장님 수정값을 초기화한 품목 수 (#78)
+  warnings: DraftGenerateWarning[]; // 휴무일에 단체 주문·행사가 같이 있을 때 등 (#141). 없으면 []
+};
+
+/** 초안 생성 경고 (#141). message는 그대로 보여주고 eventIds로 일정 화면 연결 */
+export type DraftGenerateWarning = { code: string; eventDate: string | null; eventIds: number[]; message: string };
+
+/* ---------- 매장 일정 (#141/#142) ---------- */
+
+/** 단체 주문 / 행사 / 휴무 (서버 값 그대로) */
+export type StoreEventType = 'GROUP_ORDER' | 'EVENT' | 'CLOSED';
+
+/** 매장 일정. 유형에 따라 쓰는 칸이 다름: 단체 주문 = 분류+수량, 행사 = 분류+배율, 휴무 = 날짜만 */
+export type StoreEvent = {
+  id: number;
+  eventDate: string; // YYYY-MM-DD
+  eventType: StoreEventType;
+  category: string | null; // 메뉴 분류 (menus.category). 휴무는 null
+  quantity: number | null; // 단체 주문 메뉴 개수
+  multiplier: number | null; // 행사 배율 (1.5 = 평소의 1.5배)
+  memo: string | null;
+  createdAt: string;
+};
+
+/** 일정 등록 입력. 유형에 안 쓰는 칸은 안 보냄 (휴무에 category 등 보내면 서버 422) */
+export type StoreEventInput = {
+  eventDate: string;
+  eventType: StoreEventType;
+  category?: string;
+  quantity?: number;
+  multiplier?: number;
+  memo?: string;
 };
 
 /* ---------- 발주 · 입고 ---------- */

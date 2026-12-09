@@ -24,7 +24,8 @@ export type IconName =
   | 'coffee'
   | 'trash'
   | 'truck'
-  | 'chart';
+  | 'chart'
+  | 'calendar';
 
 /** SVG 아이콘. 부모 글자색 따라감 */
 export function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
@@ -53,6 +54,7 @@ export function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
     trash: <><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></>,
     truck: <><path d="M3 6h11v10H3zM14 9h4l3 3v4h-7" /><circle cx="7" cy="17.5" r="1.8" /><circle cx="17" cy="17.5" r="1.8" /></>,
     chart: <><path d="M4 20h16" /><path d="m5 15 4-4 3 3 7-7" /><path d="M15 7h4v4" /></>,
+    calendar: <><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M8 3v4M16 3v4" /></>,
   };
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
