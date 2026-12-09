@@ -3,7 +3,7 @@
 오더핏 AI 는 카페의 **메뉴(분류)별 일 판매량을 7일 앞까지 예측**한다. 재료 수요는 서버가 레시피(`menu_recipes`)로 환산하고, 그 결과로 발주 초안을 만든다.
 이 문서는 데이터부터 모델 비교까지의 과정과 각 결정의 이유를 정리한다. (멘토링 피드백: "학습 과정 보완")
 
-- 관련 이슈: #33 (카페 전환), #88 (실데이터 EDA), #89 (모델 비교), #90 (이 문서), #112 (fold 별 학습·검증 오차 서버 적재)
+- 관련 이슈: #33 (카페 전환), #88 (실데이터 EDA), #89 (모델 비교), #90 (이 문서), #112 (fold 별 학습·검증 오차 서버 적재), #138 (단계별 개선 비교표·그래프)
 - 코드: `ai-module/src/` / 결과: `ai-module/reports/`
 
 ## 1. 데이터
@@ -90,6 +90,10 @@ WAPE (낮을수록 좋음), 롤링 백테스트 7일 × 4번:
 | prophet_per_series | 0.205 | 0.388 |
 | naive_lag7 | 0.264 | 0.290 |
 
+단계별 개선 비교표·그래프 (#138, 발표용): `reports/model_comparison/stage_comparison.md`, `reports/model_comparison/stage_comparison.png`
+- 기준선(지난주 같은 요일) 대비 LightGBM WAPE 개선율: Maven 43.6% (0.264 → 0.149), 자판기 5.5% (0.290 → 0.274)
+- 자판기에서는 Prophet 이 기준선보다 나빴다 (0.290 → 0.388). 이유는 `stage_comparison.md` 에 정리
+
 **결론**
 
 1. **글로벌 LightGBM(calendar)이 두 데이터 모두 가장 정확했다.** Maven 기준 매장별 Prophet 대비 WAPE 0.205 → 0.149 (약 27% 개선). 매장 3곳, 분류 9개 **모두** 글로벌 모델이 더 좋았다.
@@ -135,6 +139,7 @@ WAPE (낮을수록 좋음), 롤링 백테스트 7일 × 4번:
 python -m src.eda.run_eda                                  # EDA
 python -m src.models.compare_models                        # 모델 비교 (Maven)
 python -m src.models.compare_models --dataset vending      # 모델 비교 (자판기)
+python -m src.models.stage_comparison                      # 단계별 개선 비교표·그래프 (#138)
 python src/simulation/artisee_like_sales.py                # 데모용 가상 데이터
 python -m src.models.predict_demo                          # 데모 매장 예측 CSV
 ```
