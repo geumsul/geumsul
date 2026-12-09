@@ -28,6 +28,7 @@ import pandas as pd
 
 from src.ingestion.cafe_sales import load_kaggle_coffee_sales, load_maven_coffee_shop, to_daily
 from src.models.evaluation import backtest_cutoffs, score, split_by_cutoff
+from src.features.external import add_external_features
 from src.models.global_lgbm import FEATURE_SETS, fit_predict, make_features
 
 logging.getLogger("cmdstanpy").disabled = True
@@ -96,6 +97,7 @@ def run(dataset: str, level: str, n_folds: int, horizon: int, skip_prophet: bool
 
     history = daily.groupby("store_id")["sale_date"].nunique()
     daily = daily[daily["store_id"].isin(history[history >= MIN_HISTORY_DAYS].index)].reset_index(drop=True)
+    daily = add_external_features(daily, dataset)  # #139 공휴일·날씨 (지역을 아는 데이터셋만)
 
     features = make_features(daily, level)  # item = level 컬럼
     feat_dates = features["sale_date"]
@@ -114,7 +116,9 @@ def run(dataset: str, level: str, n_folds: int, horizon: int, skip_prophet: bool
         train_mask = feat_dates <= cutoff
         test_mask = (feat_dates > cutoff) & (feat_dates <= cutoff + pd.Timedelta(days=horizon))
         test_order = features.loc[test_mask, ["store_id", "item", "sale_date"]].astype({"store_id": int, "item": str})
-        for name in FEATURE_SETS:
+        for name, cols in FEATURE_SETS.items():
+            if any(c not in features.columns for c in cols):
+                continue  # #139 이 데이터셋에 없는 피처 (예: 자판기는 위치를 몰라 공휴일·날씨 없음)
             test_pred, tr_actual, tr_pred = fit_predict(features, train_mask, test_mask, name, return_train=True)
             train_rows.append({"model": f"lgbm_{name}", "fold": fold, **_train_score(tr_actual, tr_pred)})
             pred = pd.Series(test_pred, index=pd.MultiIndex.from_frame(test_order))
