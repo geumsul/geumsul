@@ -72,8 +72,8 @@ crontab -l
 | 단계 | 내용 |
 |---|---|
 | 1/3 사전 검사 | 중복 실행 방지(`flock`, 이미 실행 중이면 건너뜀), server 컨테이너 running, `server/.env`의 `INTERNAL_API_TOKEN`, `~/.orderfit-batch.env`의 `DEMO_EMAIL`·`DEMO_PASSWORD` **존재 여부만** 확인 |
-| 2/3 AI 예측 | `docker compose --profile batch run --rm ai-batch …` → 공유 볼륨 `forecast-data`에 예측 파일. 어제 파일은 먼저 지움 |
-| 3/3 적재 + 초안 | server 컨테이너에서 `python -m scripts.run_forecast_pipeline --file /forecast/… --print-summary-json` |
+| 2/3 AI 예측 | `docker compose --profile batch run --rm ai-batch python -m src.batch.daily_forecast` (#169): 데모 계정 로그인 → `/menus/` 이름→id → `/sales/daily`(내부 키) 최근 365일 판매 → 가상 매장 10곳 + 실제 판매로 LightGBM 학습 → 오늘부터 7일 예측 → 공유 볼륨 `forecast-data`에 `daily_forecast.json`. 어제 파일은 먼저 지움. 넘기는 환경변수: `ORDERFIT_SERVER`·`ORDERFIT_API_URL`(`http://server:8000`), `DEMO_EMAIL`·`DEMO_PASSWORD`·`INTERNAL_API_TOKEN` (`-e 이름`으로만 넘겨 값은 출력 안 됨) |
+| 3/3 적재 + 초안 | server 컨테이너에서 `python -m scripts.run_forecast_pipeline --file /forecast/daily_forecast.json --print-summary-json`. 모델 버전은 `menu_demand_lgbm_global` / `calendar-v1` 고정이라 매일 같은 버전에 덮어씀 |
 
 ## 결과 확인
 
@@ -106,8 +106,8 @@ bash scripts/run_daily_forecast.sh      # 언제든 다시 실행 가능. 같은
 | `COMPOSE_FILES` | `docker-compose.yml docker-compose.ec2.yml` | 로컬 확인용: `COMPOSE_FILES=docker-compose.yml` |
 | `LOG_DIR` | `~/orderfit-logs` | 로그 폴더 |
 | `BATCH_ENV_FILE` | `~/.orderfit-batch.env` | 데모 계정 파일 (`DEMO_STORE_ID`도 넣을 수 있음) |
-| `AI_PREDICT_CMD` | 가상 판매 생성 + `python -m src.models.predict_demo --model lgbm` | ai-batch 안에서 실행할 예측 명령 |
-| `FORECAST_FILE` | `demo_forecast_lgbm.json` | 예측 파일 이름 |
+| `AI_PREDICT_CMD` | `python -m src.batch.daily_forecast --out data/simulated/$FORECAST_FILE` | ai-batch 안에서 실행할 예측 명령 |
+| `FORECAST_FILE` | `daily_forecast.json` | 예측 파일 이름 |
 | `LOG_KEEP_DAYS` | `30` | 날짜별 로그 보관 일수 |
 
 # 데모 매장 최근 판매 채우기 (server/scripts/fill_demo_sales.py, #151)
