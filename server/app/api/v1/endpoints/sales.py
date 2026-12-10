@@ -5,10 +5,16 @@
 from datetime import date
 from typing import List, Optional
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
 
 from app.api.deps import CurrentStore, DbSession, InternalToken
-from app.schemas.sale import DailySaleResponse, SaleResponse, SaleUploadResult, SalesUploadHistory
+from app.schemas.sale import (
+    DailySaleResponse,
+    SaleResponse,
+    SalesUploadHistory,
+    SalesUploadPreview,
+    SaleUploadResult,
+)
 from app.services.sale_service import SaleService
 
 router = APIRouter()
@@ -16,31 +22,55 @@ router = APIRouter()
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024  # 5MB
 
 
-@router.post("/upload", response_model=SaleUploadResult)
-def upload_sales_csv(store: CurrentStore, db: DbSession, file: UploadFile = File(...)):
-    """메뉴 판매 CSV 업로드 → 판매 저장 + 레시피대로 재료 재고 차감.
+def _read_upload(file: UploadFile) -> tuple[str, str | None]:
+    """업로드 파일 → (CSV 텍스트, 시트 이름). 형식(.csv/.xlsx)·크기(5MB) 검사는 업로드·미리보기 공통."""
+    content = file.file.read()
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="파일 크기는 5MB 이하여야 합니다.")
+    return SaleService.read_upload_file(file.filename, content)
 
+
+@router.post("/upload", response_model=SaleUploadResult)
+def upload_sales_csv(
+    store: CurrentStore,
+    db: DbSession,
+    file: UploadFile = File(...),
+    date_column: Optional[str] = Form(default=None, description="판매일자 열 이름 (없으면 자동)"),
+    menu_column: Optional[str] = Form(default=None, description="메뉴명 열 이름 (없으면 자동)"),
+    quantity_column: Optional[str] = Form(default=None, description="판매수량 열 이름 (없으면 자동)"),
+):
+    """메뉴 판매 CSV·엑셀(.xlsx) 업로드 → 판매 저장 + 레시피대로 재료 재고 차감.
+
+    - 파일: `.csv` 또는 `.xlsx`(첫 시트만, #173), 5MB 이하
     - 필수 컬럼: sale_date(판매일자), menu_name(메뉴명), quantity(판매수량)
     - 선택 컬럼: revenue(판매금액). 없거나 비어 있으면 메뉴 가격 × 수량
+    - 열 지정(선택, #173): `date_column`, `menu_column`, `quantity_column` 에 파일의 열 이름.
+      보낸 필드만 그 열을 쓰고, 안 보낸 필드는 위 이름으로 자동. 지정한 열이 없거나 같은 열을 두 번 지정하면 400
     - 예시:
         판매일자,메뉴명,판매수량,판매금액
         2026-11-30,아메리카노,42,189000
     - 파일 안에 같은 (메뉴, 날짜)가 여러 줄이면 합산
     - 이미 저장된 (메뉴, 날짜)는 이번 값으로 덮어쓰고, 재고는 **차이만큼만** 반영 (재업로드해도 두 번 차감 X)
     - 없는 메뉴·잘못된 줄이 하나라도 있으면 아무것도 저장하지 않음
-      (saved=false, failures 에 줄 번호·원래 내용·이유·고치는 법)
+      (saved=false, failures 에 줄 번호·원래 내용·이유·고치는 법. 엑셀은 시트 행 번호)
     - 재고가 모자란 재료가 있으면 400, 아무것도 저장하지 않음
     - 응답의 id 는 업로드 이력 id (GET /sales/uploads 에 같은 값이 나옴)
     """
-    if not file.filename or not file.filename.lower().endswith(".csv"):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="CSV 파일만 업로드 가능합니다.")
+    text, _ = _read_upload(file)
+    columns = SaleService.column_overrides(date_column, menu_column, quantity_column)
+    return SaleService.process_csv_upload(db, store.id, file.filename, text, columns)
 
-    content = file.file.read()
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="파일 크기는 5MB 이하여야 합니다.")
 
-    text = SaleService.decode_csv(content)
-    return SaleService.process_csv_upload(db, store.id, file.filename, text)
+@router.post("/upload/preview", response_model=SalesUploadPreview)
+def preview_sales_upload(store: CurrentStore, file: UploadFile = File(...)):
+    """업로드 전 미리보기 (#173): 열 이름 + 앞 5줄 + 자동으로 찾은 열(`suggested`). **저장·업로드 이력 없음**.
+
+    - 파일 검사는 업로드와 같음 (`.csv`/`.xlsx`, 5MB, 헤더 없으면 400)
+    - `rows` 값은 전부 문자열, 엑셀 날짜 셀은 YYYY-MM-DD
+    - `suggested` 는 열 고르기 기본값. 못 찾은 항목은 null
+    """
+    text, sheet_name = _read_upload(file)
+    return SaleService.preview(file.filename, text, sheet_name)
 
 
 @router.get("/uploads", response_model=List[SalesUploadHistory])
