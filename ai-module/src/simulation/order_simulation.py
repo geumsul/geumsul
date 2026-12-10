@@ -308,7 +308,11 @@ def draw_chart(log: pd.DataFrame, dataset_label: str, out: Path) -> None:
     plt.close(fig)
 
 
-DATASET_LABELS = {"maven": "Maven 카페 (가상, 3개 매장)", "vending": "커피 자판기 (실거래, 1곳)"}
+DATASET_LABELS = {
+    "maven": "Maven 카페 (가상, 3개 매장)",
+    "vending": "커피 자판기 (실거래, 1곳)",
+    "french_bakery": "프랑스 베이커리 (실거래, 1곳)",
+}
 
 
 def write_summary(table: pd.DataFrame, log: pd.DataFrame, dataset: str, a: Assumptions, out_dir: Path) -> str:

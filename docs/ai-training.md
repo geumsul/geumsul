@@ -183,6 +183,49 @@ python -m src.simulation.order_simulation                     # Maven
 python -m src.simulation.order_simulation --dataset vending   # 자판기
 ```
 
+## 10. 실데이터 추가 검증: 프랑스 베이커리
+
+실데이터가 자판기(매장 1곳, 분류 2개)뿐이라, 기간이 길고 상품이 많은 실제 베이커리 데이터로 모델 비교(7장)와 발주 시뮬레이션(9장)을 같은 코드로 다시 돌렸다.
+
+- **데이터**: Kaggle "French Bakery Daily Sales" (matthieugimbert/french-bakery-daily-sales), 프랑스 베이커리 1곳, 2021-01-02 ~ 2022-09-30 (영업일 600일), 234,005줄, 상품 149개. 라이선스 "Data files © Original Authors" → 데이터 파일은 커밋하지 않고 결과만 남긴다.
+- **전처리** (`load_french_bakery`): 영업일의 80% 이상 팔린 정규 상품 31개만 사용, 0.5€ 미만 부가 항목(COUPE 0.15€) 제외, 반품(음수) 은 판매량에서 뺌. 분류가 없어 예측 단위 = 상품.
+- **휴무**: 겨울철 수요일 등 37일. 판매가 없는 날은 0 으로 채우는 공통 규칙 그대로 (검증 기간에는 9/19 하루).
+
+**모델 비교** (WAPE, 2022-09-03 ~ 09-30, 롤링 백테스트 7일 × 4번) — 결과: `reports/model_comparison/french_bakery/`
+
+| 모델 | WAPE | 검증 기간 예측 합계 (실제 10,848) |
+|---|---|---|
+| **lgbm_calendar** | **0.298** | 10,443 |
+| lgbm_calendar+month_edge | 0.302 | 10,463 |
+| lgbm_calendar+lag | 0.348 | 9,344 |
+| naive_lag7 | 0.389 | 11,278 |
+| prophet_per_series | 1.066 | 22,119 |
+
+- **LightGBM 이 가장 정확했다** (기준선 대비 약 23% 개선). 최근 판매량 피처가 오히려 나빠진 것, 월초·월말 효과가 거의 없는 것도 Maven·자판기와 같다.
+- **Prophet 이 크게 틀린 이유**: 이 베이커리는 7~8월 판매가 평소의 약 2배(월 2만 9천 ~ 3만 3천 개)였다가 9월에 다시 떨어진다 (2021·2022년 모두). Prophet 은 여름 상승을 추세로 따라가 9월을 약 2배로 예측했다. LightGBM 은 `month` 피처와 작년 9월 하락을 함께 학습해 맞췄다.
+- 한계: Prophet 연간 계절성은 꺼져 있다 (Prophet 기본값도 데이터가 2년 이상일 때만 켬. 이 데이터는 21개월).
+
+**발주 시뮬레이션** (9장과 같은 공식·가정값) — 결과: `reports/order_simulation/french_bakery/`
+
+| 방식 | 품절 일수 (품절률) | 못 판 비율 | 평균 재고 | 평균 재고 일수 |
+|---|---|---|---|---|
+| 기준선 | 27 (3.1%) | 0.58% | 906.2 | 2.34 |
+| Prophet | 2 (0.2%) | 0.04% | 1,643.0 | 4.24 |
+| **LightGBM** | **20 (2.3%)** | **0.43%** | **836.1** | **2.16** |
+
+- **LightGBM 은 기준선보다 품절도 적고 재고도 적다** (품절 27 → 20일, 평균 재고 906 → 836).
+- **Prophet 은 품절이 거의 없지만 재고가 LightGBM 의 약 2배다.** 판매량을 2배로 예측해 2배로 발주한 결과라, 빵처럼 오래 못 두는 상품에서는 대부분 버려지는 재고다. 품절만 보지 않고 재고와 함께 봐야 한다.
+- 세 방식 모두 재고 일수가 높은 이유: 안전재고를 검증 직전 28일(8월, 1년 중 가장 많이 팔리는 달) 평균으로 정해서 9월에 비해 크게 잡혔다. 세 방식에 같은 가정이라 비교는 공정하다.
+
+**정리**: 가상 데이터(Maven)와 실데이터 2개(자판기, 프랑스 베이커리) 모두에서 글로벌 LightGBM(calendar)이 기준선과 매장별 Prophet 보다 좋았다.
+
+실행 (`ai-module` 폴더에서, `data/external/french_bakery/Bakery sales.csv` 필요):
+
+```
+python -m src.models.compare_models --dataset french_bakery
+python -m src.simulation.order_simulation --dataset french_bakery
+```
+
 ## 실행 방법
 
 `ai-module` 폴더에서 (가상환경 활성화 후)
