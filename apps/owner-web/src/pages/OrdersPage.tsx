@@ -123,7 +123,8 @@ const PERIOD_PRESETS = [
 type PeriodPreset = (typeof PERIOD_PRESETS)[number]['key'] | 'custom';
 
 /** 발주 내역. 날짜별로 묶어서 보여줌 */
-export function OrdersPage() {
+/** onOpenDrafts: 발주가 하나도 없을 때 "발주 초안 보기" 버튼 (#144) */
+export function OrdersPage({ onOpenDrafts }: { onOpenDrafts?: () => void }) {
   const [preset, setPreset] = useState<PeriodPreset>('thisMonth');
   const [period, setPeriod] = useState<OrderPeriod>(() => monthRange(0)); // 기본: 이번 달
   // 시작일이 종료일보다 늦으면 서버가 400 → 보내지 않고 화면에서 안내
@@ -178,8 +179,11 @@ export function OrdersPage() {
       </div>
       {invalid && <p className="order-period-error" role="alert">조회 시작일이 종료일보다 늦어요. 기간을 다시 골라주세요.</p>}
       {!invalid && <AsyncView state={orders} isEmpty={(rows) => rows.length === 0}
-        empty={<EmptyState icon="history" title={preset === 'all' ? '아직 발주 내역이 없어요' : '이 기간에 발주가 없어요'}
-          description={preset === 'all' ? '발주 초안을 승인하면 거래처별로 발주가 만들어져요.' : `${periodText} 사이에 한 발주가 없어요. 다른 기간을 골라보세요.`} />}>
+        empty={preset === 'all'
+          ? <EmptyState icon="history" title="아직 발주 내역이 없어요" description="발주 초안을 승인하면 거래처별로 발주가 만들어져요."
+              action={onOpenDrafts && <button type="button" onClick={onOpenDrafts}>발주 초안 보기</button>} />
+          : <EmptyState icon="history" title="이 기간에 발주가 없어요" description={`${periodText} 사이에 한 발주가 없어요. 다른 기간을 골라보세요.`}
+              action={<button type="button" onClick={() => pickPreset('all')}>전체 기간 보기</button>} />}>
         {(rows) => {
           const visible = filter === 'all' ? rows : rows.filter((order) => order.status === filter);
           const grouped = visible.reduce<Record<string, OrderSummary[]>>((result, order) => {
@@ -188,7 +192,7 @@ export function OrdersPage() {
           }, {});
           return <>
             <section className="grouped-orders">
-              {visible.length === 0 && <EmptyState icon="history" title="해당 상태의 발주가 없어요" />}
+              {visible.length === 0 && <EmptyState icon="history" title="해당 상태의 발주가 없어요" description="다른 상태를 골라보세요." action={<button type="button" onClick={() => setFilter('all')}>전체 발주 보기</button>} />}
               {Object.entries(grouped).map(([date, dateOrders]) => <div className="order-date-group" key={date}>
                 <div className="order-group-date"><strong>{formatDate(date)}</strong><span>발주 {dateOrders.length}건{sumAmount(dateOrders) !== null && ` · 총 ${formatWon(sumAmount(dateOrders))}원`}</span></div>
                 <div className="order-history-table-wrap"><table className="order-history-table">

@@ -67,7 +67,8 @@ function InventoryModal({ item, mode, onClose, onSaved }: { item: InventoryItem;
 }
 
 /** 재고 현황 */
-export function InventoryPage() {
+/** onOpenItems: 재고가 비었을 때 "품목 추가하기" 버튼 (#144) */
+export function InventoryPage({ onOpenItems }: { onOpenItems?: () => void }) {
   const inventory = useAsync(() => inventoryApi.list(), []);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'low'>('all');
@@ -77,7 +78,7 @@ export function InventoryPage() {
     <div className="content inventory-page">
       <PageHeading title="재고 현황" description="품목별 현재 재고와 안전재고 상태를 확인하세요." />
       <AsyncView state={inventory} isEmpty={(list) => list.length === 0}
-        empty={<section className="inventory-card"><EmptyState icon="inventory" title="재고 데이터가 없어요" description="품목을 등록하고 입고 처리를 하면 여기에 재고가 보여요." /></section>}>
+        empty={<section className="inventory-card"><EmptyState icon="inventory" title="재고에 보일 품목이 없어요" description="품목을 등록하고 입고 처리를 하면 여기에서 재고를 확인할 수 있어요." action={onOpenItems && <button type="button" onClick={onOpenItems}>품목 추가하기</button>} /></section>}>
         {(list) => {
           // 서버가 부족 여부(is_low_stock) 주면 그거 쓰고, 없으면 직접 계산
           const isLow = (item: InventoryItem) => item.isLow ?? item.stock < item.safetyStock;

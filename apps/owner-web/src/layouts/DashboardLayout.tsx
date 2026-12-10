@@ -89,8 +89,8 @@ export function DashboardLayout({ user, store, initialPage = 'home', onStoreChan
 
         {page === 'home' && <HomePage user={user} onNavigate={setPage} />}
         {page === 'drafts' && <DraftsPage onChanged={drafts.reload} />}
-        {page === 'orders' && <OrdersPage />}
-        {page === 'inventory' && <InventoryPage />}
+        {page === 'orders' && <OrdersPage onOpenDrafts={() => setPage('drafts')} />}
+        {page === 'inventory' && <InventoryPage onOpenItems={() => setPage('items')} />}
         {page === 'items' && <ItemsPage onOpenSuppliers={() => setPage('suppliers')} />}
         {page === 'suppliers' && <SuppliersPage />}
         {page === 'menus' && <MenusPage />}

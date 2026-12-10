@@ -146,7 +146,7 @@ export function ItemsPage({ onOpenSuppliers }: { onOpenSuppliers?: () => void })
         action={<button className="add-item-button" onClick={() => setPanelItem(null)}><Icon name="plus" size={18} /> 품목 추가</button>} />
       <section className="item-list-card">
         <AsyncView state={items} isEmpty={(list) => list.length === 0}
-          empty={<EmptyState title="등록된 품목이 없어요" description="원두, 우유, 컵 같은 재료를 추가하면 AI가 발주량을 계산할 수 있어요."
+          empty={<EmptyState title="등록된 품목이 없어요" description="원두, 우유, 컵 같은 재료를 추가하면 메뉴 레시피와 발주 초안에 쓸 수 있어요."
             action={<button type="button" onClick={() => setPanelItem(null)}><Icon name="plus" size={16} /> 첫 품목 추가하기</button>} />}>
           {(list) => {
             const keyword = search.toLowerCase();

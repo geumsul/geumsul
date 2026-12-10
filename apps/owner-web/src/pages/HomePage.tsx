@@ -87,7 +87,7 @@ export function HomePage({ user, onNavigate }: { user: User | null; onNavigate: 
           <section className="home-main-grid">
             <article className="home-section-card shortage-list-card">
               <div className="home-card-heading"><div><h2>재고 부족 품목</h2><p>안전재고보다 적게 남은 품목이에요.</p></div><button onClick={() => onNavigate('inventory')}>전체 보기 <Icon name="chevron" size={15} /></button></div>
-              {data.shortages.length === 0 ? <EmptyState icon="check" title="부족한 품목이 없어요" description="모든 품목이 안전재고 이상이에요." /> : <>
+              {data.shortages.length === 0 ? <EmptyState icon="check" title="부족한 품목이 없어요" description="안전재고보다 적게 남은 품목이 생기면 여기에 보여요." action={<button type="button" onClick={() => onNavigate('inventory')}>재고 보기</button>} /> : <>
                 <div className="home-shortage-list">
                   {data.shortages.map((item) => <div key={item.itemId}>
                     <span className="shortage-item-icon">{item.name.slice(0, 1)}</span>
