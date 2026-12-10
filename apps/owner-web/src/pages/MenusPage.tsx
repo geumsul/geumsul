@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react';
-import { itemsApi, menusApi } from '../api';
-import type { Item, Menu, MenuInput } from '../types';
+import { itemsApi, menuAliasesApi, menusApi } from '../api';
+import type { Item, Menu, MenuAlias, MenuInput } from '../types';
 import { useAsync } from '../hooks/useAsync';
 import { MENU_CATEGORIES } from '../constants';
 import { Icon } from '../components/Icon';
 import { PageHeading } from '../components/PageHeading';
 import { AsyncView, EmptyState, ErrorState, LoadingState } from '../components/StateView';
+import './MenusPage.css';
 
 const priceText = (price: number | null) => (price === null ? '-' : `${price.toLocaleString()}원`);
 
@@ -107,6 +108,42 @@ function MenuEditor({ menu, items, categories, defaultCategory, onCancel, onSave
   );
 }
 
+/** 이 메뉴에 연결된 POS 메뉴 이름(별칭) 목록 + 삭제 (#174). 별칭은 판매 업로드의 '메뉴 이름 연결'에서 생김 */
+function MenuAliasList({ menuId }: { menuId: number }) {
+  const aliases = useAsync(() => menuAliasesApi.list(menuId), [menuId]);
+  const [removing, setRemoving] = useState<number | null>(null);
+  const [error, setError] = useState('');
+
+  const remove = async (alias: MenuAlias) => {
+    setRemoving(alias.id);
+    setError('');
+    try {
+      await menuAliasesApi.remove(alias.id);
+      aliases.setData((list) => list.filter((entry) => entry.id !== alias.id));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '삭제하지 못했어요.');
+    } finally {
+      setRemoving(null);
+    }
+  };
+
+  return (
+    <div className="menu-alias-section">
+      <div className="menu-alias-title"><strong>POS 메뉴 이름 (별칭)</strong><span>판매 파일에 이 이름이 있으면 이 메뉴로 저장해요.</span></div>
+      {aliases.error ? <p className="form-error"><Icon name="alert" size={16} />별칭을 불러오지 못했어요.</p>
+        : !aliases.loaded ? <p className="menu-alias-empty">불러오는 중...</p>
+        : (aliases.data ?? []).length === 0 ? <p className="menu-alias-empty">연결된 이름이 없어요. 판매 업로드에서 못 찾은 메뉴 이름을 연결하면 여기에 보여요.</p>
+        : <ul className="menu-alias-list">{(aliases.data ?? []).map((alias) => (
+            <li key={alias.id}>
+              <span>{alias.alias}</span>
+              <button type="button" aria-label={`${alias.alias} 별칭 삭제`} disabled={removing === alias.id} onClick={() => void remove(alias)}><Icon name="trash" size={14} /></button>
+            </li>
+          ))}</ul>}
+      {error && <p className="form-error"><Icon name="alert" size={16} />{error}</p>}
+    </div>
+  );
+}
+
 /** 선택한 메뉴 레시피 보기. 삭제는 한 번 더 확인함 */
 function MenuDetail({ menu, onEdit, onDeleted }: { menu: Menu; onEdit: () => void; onDeleted: (id: number) => void }) {
   const [confirming, setConfirming] = useState(false);
@@ -144,6 +181,7 @@ function MenuDetail({ menu, onEdit, onDeleted }: { menu: Menu; onEdit: () => voi
           ))}</tbody>
         </table>
       )}
+      <MenuAliasList menuId={menu.id} />
     </section>
   );
 }

@@ -8,7 +8,8 @@
  */
 import type {
   DashboardSummary, DraftDetail, DraftGenerateResult, DraftItem, DraftStatus, DraftSummary, InventoryChange, InventoryItem, Item, ItemInput,
-  Menu, MenuInput, ModelVersion, OrderDetail, OrderMonthSummary, OrderPeriod, OrderStatus, OrderSummary, SalesUploadColumns, SalesUploadPreview, SalesUploadResult, Store, StoreInput, Supplier, SupplierInput, User,
+  Menu, MenuInput, ModelVersion, OrderDetail, OrderMonthSummary, OrderPeriod, OrderStatus, OrderSummary, SalesUploadColumns, SalesUploadPreview, SalesUploadResult, Store,
+  MenuAlias, MenuSuggestion, UnmatchedMenu, StoreInput, Supplier, SupplierInput, User,
 } from '../types';
 import { BUSINESS_TYPE } from '../constants';
 import { ApiError, USE_MOCK, mockList, mockResponse, mockScenario, request, tokenStorage } from './client';
@@ -18,6 +19,7 @@ import { suppliersMock } from '../mocks/suppliers';
 import { menusMock } from '../mocks/menus';
 import { inventoryMock } from '../mocks/inventory';
 import { salesMock, SALES_CSV_TEMPLATE } from '../mocks/sales';
+import { menuAliasesMock } from '../mocks/menuAliases';
 import { draftsMock } from '../mocks/drafts';
 import { ordersMock } from '../mocks/orders';
 import { dashboardMock } from '../mocks/dashboard';
@@ -372,6 +374,7 @@ type SalesUploadResponse = {
   success: number;
   failed: number;
   failures?: { row: number; content: string; reason: string; hint: string }[];
+  unmatched?: UnmatchedMenu[]; // #174, 업로드 응답에만 있음
 };
 
 const toUploadResult = (result: SalesUploadResponse): SalesUploadResult => ({
@@ -383,6 +386,7 @@ const toUploadResult = (result: SalesUploadResponse): SalesUploadResult => ({
   failed: result.failed,
   failures: result.failures ?? [],
   rejected: !result.saved,
+  unmatched: result.unmatched ?? [],
 });
 
 export const salesApi = {
@@ -415,6 +419,28 @@ export const salesApi = {
   },
   /** 메뉴 판매 CSV 양식 (판매일자,메뉴명,판매수량). 서버 #29 형식과 같음 */
   template: () => SALES_CSV_TEMPLATE,
+};
+
+/* ---------- POS 메뉴 이름(별칭) 연결 (#174) ---------- */
+
+export const menuAliasesApi = {
+  /** 별칭 목록. menuId를 주면 그 메뉴 것만 */
+  async list(menuId?: number): Promise<MenuAlias[]> {
+    if (USE_MOCK) return mockResponse(() => mockList(menuAliasesMock.list(menuId)));
+    return request<MenuAlias[]>(menuId === undefined ? '/menu-aliases/' : `/menu-aliases/?menu_id=${menuId}`);
+  },
+  /** 사장님이 확인한 (POS 이름 → 메뉴) 저장. 같은 이름(대소문자·앞뒤 공백 무시)이 있으면 고른 메뉴로 바뀜 */
+  save: (items: { alias: string; menuId: number }[]): Promise<MenuAlias[]> =>
+    USE_MOCK ? mockResponse(() => menuAliasesMock.save(items)) : request<MenuAlias[]>('/menu-aliases/', { method: 'POST', body: { items } }),
+  async remove(id: number): Promise<void> {
+    if (USE_MOCK) { await mockResponse(() => menuAliasesMock.remove(id)); return; }
+    await request(`/menu-aliases/${id}`, { method: 'DELETE' });
+  },
+  /** 미매칭 이름 추천 (저장 안 함) */
+  async suggest(names: string[]): Promise<MenuSuggestion[]> {
+    if (USE_MOCK) return mockResponse(() => menuAliasesMock.suggest(names));
+    return (await request<{ suggestions: MenuSuggestion[] }>('/menu-aliases/suggest', { method: 'POST', body: { names } })).suggestions;
+  },
 };
 
 /* ---------- 발주 초안 ---------- */
