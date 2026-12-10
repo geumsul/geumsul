@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     # 이 모델의 활성 버전 예측만 쓰고, 이 매장·기간에 예측이 없으면 활성 버전 전체(id 큰 쪽 우선)로 대체
     DRAFT_MODEL_NAME: str = "menu_demand_lgbm_global"
 
+    # POS 메뉴 이름 → 우리 메뉴 추천 (#174). 키가 비어 있으면 Gemini 를 부르지 않고 글자 유사도로만 추천
+    # 키·프롬프트는 로그에 남기지 않는다
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"  # 2026-12 기준 Stable, 종료 예정일 없음
+    GEMINI_TIMEOUT: float = 10.0  # 초. 넘으면 유사도로 대체
+
     @field_validator("DATABASE_URL")
     @classmethod
     def use_psycopg_driver(cls, v: str) -> str:

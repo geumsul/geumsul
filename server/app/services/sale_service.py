@@ -28,12 +28,14 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models.inventory import Inventory
 from app.models.menu import Menu, MenuRecipe
+from app.models.menu_alias import alias_key
 from app.models.product import Product
 from app.models.sale import Sale
 from app.models.sales_upload import SalesUpload
 from app.models.store import Store
 from app.schemas.common import format_quantity
 from app.services.inventory_service import InventoryService
+from app.services.menu_alias_service import MenuAliasService
 
 # CSV 헤더 → 내부 이름. 영문 / 한글(엑셀·POS) 헤더를 모두 받는다.
 COLUMN_ALIASES: dict[str, tuple[str, ...]] = {
@@ -102,8 +104,24 @@ def _xlsx_cell_text(value) -> str:
     return str(value).replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
 
 
-def _upload_result(upload: SalesUpload, message: str, created: int, updated: int, failures: list[dict]) -> dict:
+def _unmatched_list(unmatched: dict[str, dict]) -> list[dict]:
+    """미매칭 메뉴 이름 → [{name, rows, quantity}] (파일에 처음 나온 순서). 줄 번호는 이름마다 최대 100개."""
+    return [
+        {"name": name, "rows": info["rows"][:MAX_ERRORS_IN_RESPONSE], "quantity": info["quantity"]}
+        for name, info in unmatched.items()
+    ]
+
+
+def _upload_result(
+    upload: SalesUpload,
+    message: str,
+    created: int,
+    updated: int,
+    failures: list[dict],
+    unmatched: list[dict] | None = None,
+) -> dict:
     return {
+        "unmatched": unmatched or [],
         "id": upload.id,
         "file_name": upload.file_name,
         "uploaded_at": upload.uploaded_at,
@@ -276,10 +294,15 @@ class SaleService:
         )
         menu_by_name: dict[str, Menu] = {m.name: m for m in menus}
         menu_by_id: dict[int, Menu] = {m.id: m for m in menus}
+        # POS 메뉴 이름(별칭) → 메뉴 id (#174). 메뉴명이 정확히 일치하지 않을 때만 쓴다
+        alias_menu_id: dict[str, int] = {
+            key: menu.id for key, menu in MenuAliasService.active_alias_map(db, store_id).items()
+        }
 
         # ---------- 1. 줄 단위 검증 + 같은 (메뉴, 날짜) 합산 ----------
         aggregated: dict[tuple[int, date], dict[str, Decimal | int]] = {}
         errors: list[dict] = []  # 잘못된 줄 (row, content, reason, hint)
+        unmatched: dict[str, dict] = {}  # 못 찾은 메뉴 이름 → {rows: [줄 번호], quantity: 합} (#174)
         total_rows = 0
 
         for raw in reader:
@@ -332,14 +355,20 @@ class SaleService:
                 ))
                 continue
 
+            # 메뉴명 정확히 일치 → 별칭(앞뒤 공백·대소문자 무시) 일치 순서
             menu = menu_by_name.get(menu_name)
+            if not menu and alias_key(menu_name) in alias_menu_id:
+                menu = menu_by_id.get(alias_menu_id[alias_key(menu_name)])
             if not menu:
                 errors.append(_failure(
                     line_no,
                     content,
                     f"등록되지 않은 메뉴입니다. (메뉴명={menu_name})",
-                    "메뉴 관리에서 먼저 등록하거나, POS 메뉴 이름과 똑같이 맞춰주세요.",
+                    "메뉴를 등록하거나 위 '메뉴 이름 연결'에서 내 메뉴와 연결해주세요.",
                 ))
+                info = unmatched.setdefault(menu_name, {"rows": [], "quantity": Decimal("0")})
+                info["rows"].append(line_no)
+                info["quantity"] += quantity
                 continue
 
             # 판매금액이 비어 있으면 메뉴 가격 × 수량 (가격도 없으면 0)
@@ -371,6 +400,7 @@ class SaleService:
                 0,
                 0,
                 errors,
+                _unmatched_list(unmatched),
             )
 
         # ---------- 2. 기존 판매와 비교해서 재료 소진량 계산 ----------
