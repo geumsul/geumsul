@@ -15,18 +15,21 @@
 #   - 데모 사장님 계정: BATCH_ENV_FILE (기본 ~/.orderfit-batch.env, 레포 밖, chmod 600)
 #       DEMO_EMAIL=...
 #       DEMO_PASSWORD=...
-#       DEMO_STORE_ID=...   (선택. ai-batch 가 판매 조회 GET /sales/daily 에 쓸 매장 id)
+#       DEMO_STORE_ID=...   (선택)
 #   - INTERNAL_API_TOKEN: server/.env 의 값.
 #       적재는 server 컨테이너가 env_file 로 읽고, ai-batch 에는 이 스크립트가 환경변수로만 넘긴다
 #
-# ai-batch 컨테이너가 받는 환경변수: ORDERFIT_API_URL(http://server:8000), INTERNAL_API_TOKEN, DEMO_STORE_ID
+# ai-batch 컨테이너가 받는 환경변수 (값은 -e 이름만 넘겨서 명령줄·로그에 안 남음):
+#   ORDERFIT_SERVER / ORDERFIT_API_URL (http://server:8000), DEMO_EMAIL, DEMO_PASSWORD, INTERNAL_API_TOKEN, DEMO_STORE_ID
+#   src.batch.daily_forecast(#169)는 ORDERFIT_SERVER 를 읽는다. ORDERFIT_API_URL 은 예전 이름이라 같이 넘김
 #
 # 환경변수로 바꿀 수 있는 값 (보통은 기본값 그대로)
 #   COMPOSE_FILES   기본 "docker-compose.yml docker-compose.ec2.yml" (로컬 확인용: "docker-compose.yml")
 #   LOG_DIR         기본 ~/orderfit-logs
 #   BATCH_ENV_FILE  기본 ~/.orderfit-batch.env
-#   AI_PREDICT_CMD  ai-batch 안(/app = ai-module)에서 실행할 예측 명령. 기본: 가상 판매 생성 + LightGBM 예측
-#   FORECAST_FILE   예측 파일 이름 (공유 볼륨 forecast-data 안). 기본 demo_forecast_lgbm.json
+#   AI_PREDICT_CMD  ai-batch 안(/app = ai-module)에서 실행할 예측 명령.
+#                   기본: python -m src.batch.daily_forecast (서버 판매 → LightGBM → 적재 바디, #169)
+#   FORECAST_FILE   예측 파일 이름 (공유 볼륨 forecast-data 안). 기본 daily_forecast.json
 #   LOG_KEEP_DAYS   날짜별 로그 보관 일수. 기본 30
 set -Eeuo pipefail
 
@@ -35,8 +38,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 COMPOSE_FILES="${COMPOSE_FILES:-docker-compose.yml docker-compose.ec2.yml}"
 LOG_DIR="${LOG_DIR:-$HOME/orderfit-logs}"
 BATCH_ENV_FILE="${BATCH_ENV_FILE:-$HOME/.orderfit-batch.env}"
-AI_PREDICT_CMD="${AI_PREDICT_CMD:-python src/simulation/artisee_like_sales.py && python -m src.models.predict_demo --model lgbm}"
-FORECAST_FILE="${FORECAST_FILE:-demo_forecast_lgbm.json}"
+FORECAST_FILE="${FORECAST_FILE:-daily_forecast.json}"
+AI_PREDICT_CMD="${AI_PREDICT_CMD:-python -m src.batch.daily_forecast --out data/simulated/$FORECAST_FILE}"
 LOG_KEEP_DAYS="${LOG_KEEP_DAYS:-30}"
 API_URL_IN_DOCKER="http://server:8000"
 
@@ -137,7 +140,8 @@ export DEMO_STORE_ID="${DEMO_STORE_ID:-}"
 # 어제 파일이 남아 있으면 예측이 안 돼도 옛 예측을 적재하게 되므로 먼저 지운다
 step "2/3 AI 예측 (ai-batch)"
 dc --profile batch run --rm -T \
-    -e ORDERFIT_API_URL="$API_URL_IN_DOCKER" -e INTERNAL_API_TOKEN -e DEMO_STORE_ID \
+    -e ORDERFIT_SERVER="$API_URL_IN_DOCKER" -e ORDERFIT_API_URL="$API_URL_IN_DOCKER" \
+    -e DEMO_EMAIL -e DEMO_PASSWORD -e INTERNAL_API_TOKEN -e DEMO_STORE_ID \
     ai-batch sh -c "rm -f 'data/simulated/$FORECAST_FILE' && $AI_PREDICT_CMD"
 
 # ---------------------------------------------------------------- 3
