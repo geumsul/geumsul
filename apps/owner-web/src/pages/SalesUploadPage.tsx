@@ -1,12 +1,91 @@
 import { useRef, useState } from 'react';
 import { salesApi } from '../api';
-import type { SalesUploadResult } from '../types';
+import type { SalesUploadColumns, SalesUploadPreview, SalesUploadResult } from '../types';
 import { useAsync } from '../hooks/useAsync';
 import { formatDateTime } from '../utils/format';
 import { Icon } from '../components/Icon';
 import { PageHeading } from '../components/PageHeading';
 import { StatusBadge } from '../components/StatusBadge';
 import { AsyncView, EmptyState } from '../components/StateView';
+import './SalesUploadPage.css';
+
+const ACCEPT = '.csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/** 열 고르기 항목 (#173). 서버 date_column / menu_column / quantity_column */
+const COLUMN_FIELDS: { key: keyof SalesUploadColumns; label: string; hint: string }[] = [
+  { key: 'dateColumn', label: '판매일자', hint: '예: 2026-12-01' },
+  { key: 'menuColumn', label: '메뉴명', hint: '메뉴·레시피에 등록된 이름' },
+  { key: 'quantityColumn', label: '판매수량', hint: '잔(개) 수' },
+];
+
+/** 고른 열 중 자동 추천과 다른 것만 보냄. 같으면 null → 서버가 기존 열 이름으로 자동 (CSV 업로드는 예전과 같은 요청) */
+const changedColumns = (picked: SalesUploadColumns, suggested: SalesUploadColumns): SalesUploadColumns => ({
+  dateColumn: picked.dateColumn !== suggested.dateColumn ? picked.dateColumn : null,
+  menuColumn: picked.menuColumn !== suggested.menuColumn ? picked.menuColumn : null,
+  quantityColumn: picked.quantityColumn !== suggested.quantityColumn ? picked.quantityColumn : null,
+});
+
+/** 미리보기 표 + 열 3개 고르기 (#173) */
+function ColumnPicker({ preview, columns, onChange, onUpload, onCancel, uploading }: {
+  preview: SalesUploadPreview;
+  columns: SalesUploadColumns;
+  onChange: (columns: SalesUploadColumns) => void;
+  onUpload: () => void;
+  onCancel: () => void;
+  uploading: boolean;
+}) {
+  const picked = COLUMN_FIELDS.map(({ key }) => columns[key]);
+  const missing = COLUMN_FIELDS.filter(({ key }) => !columns[key]).map(({ label }) => label);
+  const duplicated = picked.some((name, index) => name && picked.indexOf(name) !== index);
+  const problem = missing.length ? `${missing.join(', ')} 열을 골라주세요.` : duplicated ? '같은 열을 두 항목에 고를 수 없어요.' : '';
+  const roleOf = (column: string) => COLUMN_FIELDS.find(({ key }) => columns[key] === column)?.label;
+
+  return (
+    <div className="column-picker">
+      <div className="column-picker-heading">
+        <div>
+          <strong>{preview.fileName}</strong>
+          <p>{preview.sheetName ? `첫 시트 '${preview.sheetName}' · ` : ''}데이터 {preview.totalRows.toLocaleString()}줄 중 앞 {preview.rows.length}줄</p>
+        </div>
+        <button type="button" className="column-picker-cancel" onClick={onCancel} disabled={uploading}>다른 파일 고르기</button>
+      </div>
+
+      <div className="column-picker-fields">
+        {COLUMN_FIELDS.map(({ key, label, hint }) => (
+          <label key={key}>
+            <span>{label} 열 {preview.suggested[key] && columns[key] === preview.suggested[key] && <em>자동</em>}</span>
+            <select value={columns[key] ?? ''} onChange={(event) => onChange({ ...columns, [key]: event.target.value || null })} disabled={uploading}>
+              <option value="">열 고르기</option>
+              {preview.columns.map((column, index) => column && <option key={`${column}-${index}`} value={column}>{column}</option>)}
+            </select>
+            <small>{hint}</small>
+          </label>
+        ))}
+      </div>
+
+      <div className="column-preview-scroll">
+        <table className="column-preview-table">
+          <thead>
+            <tr>{preview.columns.map((column, index) => {
+              const role = roleOf(column);
+              return <th key={`${column}-${index}`} className={role ? 'picked' : ''}>{column || '(이름 없음)'}{role && <span>{role}</span>}</th>;
+            })}</tr>
+          </thead>
+          <tbody>{preview.rows.map((row, rowIndex) => (
+            <tr key={rowIndex}>{row.map((cell, index) => <td key={index} className={roleOf(preview.columns[index]) ? 'picked' : ''}>{cell}</td>)}</tr>
+          ))}</tbody>
+        </table>
+      </div>
+
+      <div className="column-picker-actions">
+        {problem && <p className="form-error"><Icon name="alert" size={16} />{problem}</p>}
+        <button type="button" className="add-item-button" onClick={onUpload} disabled={Boolean(problem) || uploading}>
+          <Icon name="upload" size={17} /> {uploading ? '올리는 중...' : `${preview.totalRows.toLocaleString()}줄 업로드`}
+        </button>
+      </div>
+    </div>
+  );
+}
 
 /** CSV 양식 다운로드. BOM은 엑셀 한글 깨짐 방지용 */
 function downloadTemplate() {
@@ -56,24 +135,44 @@ export function SalesUploadPage() {
   const history = useAsync(() => salesApi.history(), []);
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
-  const [uploading, setUploading] = useState<string | null>(null); // 올리는 중인 파일 이름
+  const [reading, setReading] = useState<string | null>(null); // 미리보기 읽는 중인 파일 이름
+  const [pending, setPending] = useState<{ file: File; preview: SalesUploadPreview; columns: SalesUploadColumns } | null>(null); // 열 고르는 중 (#173)
+  const [uploading, setUploading] = useState(false);
   const [result, setResult] = useState<SalesUploadResult | null>(null);
   const [uploadError, setUploadError] = useState('');
 
+  /** 파일 고르기 → 미리보기 (저장 안 함). 열 기본값은 서버 자동 추천 */
   const processFile = async (file?: File) => {
     if (!file) return;
-    setUploading(file.name);
+    setReading(file.name);
+    setPending(null);
     setResult(null);
     setUploadError('');
     try {
-      const uploaded = await salesApi.upload(file);
+      const preview = await salesApi.preview(file);
+      setPending({ file, preview, columns: preview.suggested });
+    } catch (reason) {
+      setUploadError(reason instanceof Error ? reason.message : '파일을 읽지 못했어요.');
+    } finally {
+      setReading(null);
+      if (inputRef.current) inputRef.current.value = ''; // 같은 파일 다시 고를 수 있게
+    }
+  };
+
+  /** 고른 열로 업로드 */
+  const uploadPending = async () => {
+    if (!pending) return;
+    setUploading(true);
+    setUploadError('');
+    try {
+      const uploaded = await salesApi.upload(pending.file, changedColumns(pending.columns, pending.preview.suggested));
       setResult(uploaded);
+      setPending(null);
       history.reload();
     } catch (reason) {
-      setUploadError(reason instanceof Error ? reason.message : '업로드하지 못했어요.');
+      setUploadError(reason instanceof Error ? reason.message : '업로드하지 못했어요.'); // 열을 다시 고를 수 있게 미리보기는 남김
     } finally {
-      setUploading(null);
-      if (inputRef.current) inputRef.current.value = ''; // 같은 파일 다시 올릴 수 있게
+      setUploading(false);
     }
   };
 
@@ -83,24 +182,35 @@ export function SalesUploadPage() {
 
       <section className="upload-card">
         <div className="upload-card-heading">
-          <div><h2>메뉴 판매 CSV 업로드</h2><p>하루 영업이 끝난 뒤 POS에서 받은 메뉴별 판매 수량을 올려주세요.</p></div>
+          <div><h2>메뉴 판매 파일 업로드</h2><p>하루 영업이 끝난 뒤 POS에서 받은 메뉴별 판매 수량(CSV·엑셀)을 올려주세요.</p></div>
           <button onClick={downloadTemplate}><Icon name="upload" size={17} /> CSV 양식 다운로드</button>
         </div>
-        <div
-          className={`drop-zone ${dragging ? 'dragging' : ''} ${uploading ? 'uploading' : ''}`}
-          onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(event) => { event.preventDefault(); setDragging(false); void processFile(event.dataTransfer.files[0]); }}
-          onClick={() => !uploading && inputRef.current?.click()}
-        >
-          <input ref={inputRef} type="file" accept=".csv,text/csv" onChange={(event) => void processFile(event.target.files?.[0])} />
-          <div className="drop-icon"><Icon name="upload" size={27} /></div>
-          {uploading
-            ? <><strong>파일을 확인하고 있어요...</strong><p>{uploading}</p><div className="upload-progress"><i /></div></>
-            : <><strong>CSV 파일을 여기에 끌어다 놓으세요</strong><p>또는 클릭해서 내 컴퓨터에서 파일을 선택하세요.</p><button type="button">파일 선택하기</button><small>CSV 형식 · 최대 5MB</small></>}
-        </div>
+        {pending ? (
+          <ColumnPicker
+            preview={pending.preview}
+            columns={pending.columns}
+            onChange={(columns) => setPending({ ...pending, columns })}
+            onUpload={() => void uploadPending()}
+            onCancel={() => { setPending(null); setUploadError(''); }}
+            uploading={uploading}
+          />
+        ) : (
+          <div
+            className={`drop-zone ${dragging ? 'dragging' : ''} ${reading ? 'uploading' : ''}`}
+            onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(event) => { event.preventDefault(); setDragging(false); void processFile(event.dataTransfer.files[0]); }}
+            onClick={() => !reading && inputRef.current?.click()}
+          >
+            <input ref={inputRef} type="file" accept={ACCEPT} onChange={(event) => void processFile(event.target.files?.[0])} />
+            <div className="drop-icon"><Icon name="upload" size={27} /></div>
+            {reading
+              ? <><strong>파일을 읽고 있어요...</strong><p>{reading}</p><div className="upload-progress"><i /></div></>
+              : <><strong>CSV·엑셀 파일을 여기에 끌어다 놓으세요</strong><p>또는 클릭해서 내 컴퓨터에서 파일을 선택하세요. 올리기 전에 미리보기로 확인해요.</p><button type="button">파일 선택하기</button><small>CSV·엑셀(.xlsx, 첫 시트) · 최대 5MB</small></>}
+          </div>
+        )}
         <div className="upload-guide">
-          <span><Icon name="check" size={15} /> 첫 행은 판매일자, 메뉴명, 판매수량</span>
+          <span><Icon name="check" size={15} /> 첫 행은 열 이름 (판매일자·메뉴명·판매수량, 달라도 직접 골라요)</span>
           <span><Icon name="check" size={15} /> 날짜는 YYYY-MM-DD 형식</span>
           <span><Icon name="check" size={15} /> 메뉴명은 메뉴·레시피에 등록된 이름과 같아야 해요</span>
           <span><Icon name="check" size={15} /> 판매수량은 잔(개) 수</span>
