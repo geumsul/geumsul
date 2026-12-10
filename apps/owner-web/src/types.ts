@@ -120,6 +120,23 @@ export type SalesUploadResult = {
   rejected?: boolean;
 };
 
+/** 업로드에 쓸 열 이름 (#173). 비어 있으면 서버가 기존 열 이름으로 자동으로 찾음 */
+export type SalesUploadColumns = {
+  dateColumn: string | null;
+  menuColumn: string | null;
+  quantityColumn: string | null;
+};
+
+/** POST /sales/upload/preview 응답 (#173). 저장하지 않음 */
+export type SalesUploadPreview = {
+  fileName: string;
+  sheetName: string | null; // xlsx 첫 시트 이름, CSV는 null
+  columns: string[]; // 첫 줄(헤더) 그대로
+  rows: string[][]; // 앞 5줄 (전부 문자열)
+  totalRows: number; // 빈 줄 뺀 데이터 줄 수
+  suggested: SalesUploadColumns; // 자동으로 찾은 열 (열 고르기 기본값)
+};
+
 /* ---------- 발주 초안 ---------- */
 
 // expired(만료): 오늘 초안을 만들 때 이전 날짜의 대기 초안이 만료됨 (서버 EXPIRED, #79/#130). 목록에 '만료'로 보여주고 승인·반려·수정 불가

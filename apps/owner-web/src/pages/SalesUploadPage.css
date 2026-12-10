@@ -1,0 +1,33 @@
+/* 판매 업로드: 미리보기 + 열 고르기 (#173) */
+.sales-upload-page .column-picker { padding: 18px; border: 1px solid #d9e3f0; border-radius: 10px; background: #fbfcfe; }
+.sales-upload-page .column-picker-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.sales-upload-page .column-picker-heading strong { color: #243145; font-size: 14px; font-weight: 800; word-break: break-all; }
+.sales-upload-page .column-picker-heading p { margin-top: 4px; color: #8993a1; font-size: 12px; }
+.sales-upload-page .column-picker-cancel { flex-shrink: 0; height: 34px; padding: 0 12px; border: 1px solid #cfd7e1; border-radius: 7px; color: #4d5b6e; background: white; font-size: 12px; font-weight: 700; }
+.sales-upload-page .column-picker-cancel:hover:not(:disabled) { border-color: #2c6fcf; color: #2c6fcf; }
+
+.sales-upload-page .column-picker-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.sales-upload-page .column-picker-fields label { display: flex; flex-direction: column; gap: 6px; }
+.sales-upload-page .column-picker-fields label > span { display: flex; align-items: center; gap: 6px; color: #354257; font-size: 12px; font-weight: 800; }
+.sales-upload-page .column-picker-fields em { padding: 1px 6px; border-radius: 999px; color: #2f7d5b; background: #e4f4ec; font-size: 11px; font-style: normal; font-weight: 700; }
+.sales-upload-page .column-picker-fields select { height: 38px; padding: 0 10px; border: 1px solid #d7dde5; border-radius: 7px; color: #243145; background: white; font-size: 13px; }
+.sales-upload-page .column-picker-fields select:focus { outline: 2px solid #b9d3f6; border-color: #2c6fcf; }
+.sales-upload-page .column-picker-fields small { color: #9aa4b2; font-size: 11px; }
+
+.sales-upload-page .column-preview-scroll { margin-top: 16px; overflow-x: auto; border: 1px solid #e3e8ef; border-radius: 8px; background: white; }
+.sales-upload-page .column-preview-table { width: max-content; min-width: 100%; table-layout: auto; border-collapse: collapse; }
+.sales-upload-page .column-preview-table th,
+.sales-upload-page .column-preview-table td { height: 34px; padding: 0 12px; border-bottom: 1px solid #eef1f5; color: #4d5b6e; font-size: 12px; text-align: left; white-space: nowrap; }
+.sales-upload-page .column-preview-table th { background: #f6f8fb; color: #5f6c7e; font-weight: 800; }
+.sales-upload-page .column-preview-table th span { margin-left: 6px; padding: 1px 6px; border-radius: 999px; color: white; background: #2c6fcf; font-size: 10px; }
+.sales-upload-page .column-preview-table .picked { background: #eef5ff; color: #1f4f96; }
+.sales-upload-page .column-preview-table tbody tr:last-child td { border-bottom: 0; }
+
+.sales-upload-page .column-picker-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 16px; }
+.sales-upload-page .column-picker-actions .form-error { margin: 0 auto 0 0; }
+.sales-upload-page .column-picker-actions .add-item-button:disabled { opacity: .5; cursor: not-allowed; }
+
+@media (max-width: 760px) {
+  .sales-upload-page .column-picker-fields { grid-template-columns: 1fr; }
+  .sales-upload-page .column-picker-actions { flex-direction: column; align-items: stretch; }
+}

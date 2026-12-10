@@ -9,14 +9,20 @@
 5. 판매 저장 + 재고 차감 + inventory_logs 기록 + 업로드 이력(sales_uploads)을 한 번에 commit (실패하면 전부 취소)
 
 잘못된 줄이 있어 저장하지 않은 업로드도 이력(saved=false)은 남긴다. (#54)
+
+엑셀(.xlsx, #173): 첫 시트를 CSV 텍스트로 바꾼 뒤 위와 같은 흐름으로 처리한다 (줄 번호 = 시트 행 번호).
+열 지정(#173): 날짜·메뉴명·수량 열 이름을 직접 받을 수 있고, 지정하지 않은 열은 COLUMN_ALIASES 로 자동으로 찾는다.
 """
 import csv
 import io
+import zipfile
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from fastapi import HTTPException, status
+from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
 from sqlalchemy import func
 from sqlalchemy.orm import Session, selectinload
 
@@ -37,7 +43,11 @@ COLUMN_ALIASES: dict[str, tuple[str, ...]] = {
     "revenue": ("revenue", "판매금액", "매출"),
 }
 REQUIRED_FIELDS = ("sale_date", "menu_name", "quantity")  # revenue 는 없으면 메뉴 가격 × 수량
+FIELD_LABELS = {"sale_date": "판매일자", "menu_name": "메뉴명", "quantity": "판매수량"}  # 열 지정 오류 메시지용
 DATE_FORMATS = ("%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d")
+
+SUPPORTED_EXTENSIONS = (".csv", ".xlsx")
+PREVIEW_ROWS = 5  # 미리보기로 보여줄 데이터 줄 수
 
 MAX_ERRORS_IN_RESPONSE = 100
 MAX_FILE_NAME_LENGTH = 255
@@ -76,6 +86,22 @@ def _clean_file_name(file_name: str | None) -> str:
     return name[:MAX_FILE_NAME_LENGTH]
 
 
+def _xlsx_cell_text(value) -> str:
+    """엑셀 셀 값 → CSV 칸 문자열. 날짜 셀은 YYYY-MM-DD, 42.0 같은 정수는 42."""
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return value.date().isoformat()  # 판매일자 칸에 시각이 붙어 있어도 날짜만 쓴다
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, time):
+        return value.isoformat()
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    # 칸 안 줄바꿈은 공백으로 (CSV 한 줄 = 시트 한 행을 유지해야 실패 줄 번호가 맞음)
+    return str(value).replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+
+
 def _upload_result(upload: SalesUpload, message: str, created: int, updated: int, failures: list[dict]) -> dict:
     return {
         "id": upload.id,
@@ -107,17 +133,84 @@ class SaleService:
         )
 
     @staticmethod
-    def _map_columns(fieldnames: list[str] | None) -> dict[str, str]:
-        """{내부 이름: 실제 CSV 헤더} 를 돌려준다. 필수 컬럼이 없으면 400."""
+    def xlsx_to_csv(content: bytes) -> tuple[str, str]:
+        """엑셀 첫 시트 → (CSV 텍스트, 시트 이름). 1행 = 헤더, CSV 줄 번호 = 시트 행 번호."""
+        try:
+            workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+        except (zipfile.BadZipFile, InvalidFileException, KeyError, ValueError, OSError):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="엑셀 파일을 읽을 수 없습니다. .xlsx 형식으로 저장했는지 확인해주세요.",
+            )
+        try:
+            sheet = workbook.worksheets[0]
+            out = io.StringIO()
+            writer = csv.writer(out, lineterminator="\n")
+            for values in sheet.iter_rows(min_row=1, values_only=True):
+                writer.writerow([_xlsx_cell_text(v) for v in values])
+            return out.getvalue(), sheet.title
+        finally:
+            workbook.close()
+
+    @staticmethod
+    def read_upload_file(file_name: str | None, content: bytes) -> tuple[str, str | None]:
+        """업로드 파일 → (CSV 텍스트, 시트 이름). CSV 는 시트 이름 None. 지원하지 않는 형식은 400."""
+        name = (file_name or "").lower()
+        if name.endswith(".csv"):
+            return SaleService.decode_csv(content), None
+        if name.endswith(".xlsx"):
+            return SaleService.xlsx_to_csv(content)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="CSV 또는 엑셀(.xlsx) 파일만 업로드 가능합니다.",
+        )
+
+    @staticmethod
+    def column_overrides(date_column: str | None, menu_column: str | None, quantity_column: str | None) -> dict[str, str]:
+        """업로드 폼의 열 지정 → {내부 이름: 열 이름}. 비어 있는 값은 지정 안 한 것으로 본다."""
+        given = {"sale_date": date_column, "menu_name": menu_column, "quantity": quantity_column}
+        return {field: name.strip() for field, name in given.items() if name and name.strip()}
+
+    @staticmethod
+    def _auto_columns(headers: set[str], taken: set[str] | None = None) -> dict[str, str]:
+        """COLUMN_ALIASES 로 찾은 {내부 이름: 헤더}. taken 에 있는 열(직접 지정한 열)은 다시 고르지 않는다."""
+        taken = taken or set()
+        found_of: dict[str, str] = {}
+        for field, aliases in COLUMN_ALIASES.items():
+            found = next((a for a in aliases if a in headers and a not in taken), None)
+            if found:
+                found_of[field] = found
+        return found_of
+
+    @staticmethod
+    def _map_columns(fieldnames: list[str] | None, overrides: dict[str, str] | None = None) -> dict[str, str]:
+        """{내부 이름: 실제 CSV 헤더} 를 돌려준다.
+
+        overrides(직접 지정한 열)가 먼저, 나머지는 자동. 지정한 열이 없거나 같은 열을 두 번 지정하면 400,
+        필수 컬럼을 못 찾으면 400.
+        """
         if not fieldnames:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="빈 CSV 파일입니다.")
         headers = {h.strip() for h in fieldnames if h}
 
-        column_of: dict[str, str] = {}
-        for field, aliases in COLUMN_ALIASES.items():
-            found = next((a for a in aliases if a in headers), None)
-            if found:
-                column_of[field] = found
+        overrides = overrides or {}
+        not_found = [f"{FIELD_LABELS[f]}({name})" for f, name in overrides.items() if name not in headers]
+        if not_found:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"지정한 열이 파일에 없습니다: {', '.join(not_found)}",
+            )
+        chosen = list(overrides.values())
+        duplicated = sorted({name for name in chosen if chosen.count(name) > 1})
+        if duplicated:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"같은 열을 두 항목에 지정했습니다: {', '.join(duplicated)}",
+            )
+
+        column_of = dict(overrides)
+        for field, found in SaleService._auto_columns(headers, set(chosen)).items():
+            column_of.setdefault(field, found)
 
         missing = [f for f in REQUIRED_FIELDS if f not in column_of]
         if missing:
@@ -129,10 +222,50 @@ class SaleService:
         return column_of
 
     @staticmethod
-    def process_csv_upload(db: Session, store_id: int, file_name: str | None, file_content: str) -> dict:
+    def preview(file_name: str | None, file_content: str, sheet_name: str | None) -> dict:
+        """열 이름 + 앞 PREVIEW_ROWS 줄 + 자동 추천 열. 저장하지 않는다 (#173)."""
+        rows = csv.reader(io.StringIO(file_content))
+        header = next(rows, None)
+        columns = [h.strip() for h in header] if header else []
+        if not any(columns):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="빈 파일입니다. 첫 줄에 열 이름이 있어야 합니다.")
+
+        sample: list[list[str]] = []
+        total_rows = 0
+        for raw in rows:
+            cells = [c.strip() for c in raw]
+            if not any(cells):  # 업로드와 똑같이 빈 줄은 세지 않음
+                continue
+            total_rows += 1
+            if len(sample) < PREVIEW_ROWS:
+                sample.append((cells + [""] * len(columns))[: len(columns)])  # 열 개수에 맞춤
+
+        auto = SaleService._auto_columns({c for c in columns if c})
+        return {
+            "file_name": _clean_file_name(file_name),
+            "sheet_name": sheet_name,
+            "columns": columns,
+            "rows": sample,
+            "total_rows": total_rows,
+            "suggested": {
+                "date_column": auto.get("sale_date"),
+                "menu_column": auto.get("menu_name"),
+                "quantity_column": auto.get("quantity"),
+            },
+        }
+
+    @staticmethod
+    def process_csv_upload(
+        db: Session,
+        store_id: int,
+        file_name: str | None,
+        file_content: str,
+        columns: dict[str, str] | None = None,
+    ) -> dict:
+        """columns: 직접 지정한 열 {내부 이름: 열 이름} (#173). 없으면 전부 자동."""
         file_name = _clean_file_name(file_name)
         reader = csv.DictReader(io.StringIO(file_content))
-        column_of = SaleService._map_columns(reader.fieldnames)
+        column_of = SaleService._map_columns(reader.fieldnames, columns)
 
         # 내 매장의 판매 중인 메뉴를 이름으로 한 번에 가져온다 (줄마다 DB 조회 X)
         menus = (

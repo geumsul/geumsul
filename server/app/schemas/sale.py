@@ -47,6 +47,23 @@ class SalesUploadHistory(BaseModel):
     failed: int      # 잘못된 줄 수
 
 
+class SalesUploadSuggestedColumns(BaseModel):
+    """자동으로 찾은 열 이름 (못 찾으면 null). 화면에서 열 고르기 기본값 (#173)."""
+    date_column: Optional[str] = None
+    menu_column: Optional[str] = None
+    quantity_column: Optional[str] = None
+
+
+class SalesUploadPreview(BaseModel):
+    """POST /sales/upload/preview 응답. 저장하지 않음 (#173)."""
+    file_name: str
+    sheet_name: Optional[str] = None       # xlsx 첫 시트 이름, CSV 는 null
+    columns: List[str]                     # 첫 줄(헤더) 그대로, 순서 유지
+    rows: List[List[str]]                  # 앞 5줄, 값은 전부 문자열 (엑셀 날짜는 YYYY-MM-DD)
+    total_rows: int                        # 빈 줄 뺀 데이터 줄 수
+    suggested: SalesUploadSuggestedColumns
+
+
 class SaleUploadResult(SalesUploadHistory):
     """POST /sales/upload 응답 = 업로드 이력 + 상세."""
     message: str
