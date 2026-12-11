@@ -35,11 +35,18 @@ const shortDay = (offset: number) => `${Number(day(offset).slice(5, 7))}/${Numbe
 todayItems[0].basis = { forecast: 3580, events: [{ type: 'GROUP_ORDER', label: `${shortDay(1)} 단체 주문 40개 (음료) 중 +40개 반영`, effect: 720, menuQty: 40, eventDate: day(1), category: '음료' }] };
 todayItems[4].basis = { forecast: 6, events: [{ type: 'EVENT', label: `${shortDay(5)} 행사 1.5배 (디저트) +3개 반영`, effect: 3, menuQty: 3, eventDate: day(5), category: '디저트' }] };
 
+/**
+ * 콜드스타트 기준 (#171, 서버 #143 explanation.cold_start_basis 와 같은 모양)
+ * 바닐라 시럽: 판매 5일 된 바닐라라떼 = 자기 평균 / 크루아상: 판매 없는 신메뉴 = '베이커리' 분류 2개 평균
+ */
+todayItems[3].coldStart = [{ menuId: 3, menuName: '바닐라라떼', method: 'OWN_AVERAGE', category: '커피', historyDays: 5, periodFrom: day(-5), periodTo: day(-1), salesDays: 5, menuCount: 1, dailyQty: 32 }];
+todayItems[5].coldStart = [{ menuId: 9, menuName: '버터 크루아상', method: 'CATEGORY_AVERAGE', category: '베이커리', historyDays: 0, periodFrom: day(-14), periodTo: day(-1), salesDays: 14, menuCount: 2, dailyQty: 9 }];
+
 /** 지난 초안은 오늘 품목 중 일부로 만듦 */
 const pastItems = (count: number, scale: number): DraftItem[] =>
   todayItems.slice(0, count).map((item) => {
     const qty = Math.max(1, Math.round((item.recommended * scale) / 10) * 10);
-    return { ...item, recommended: qty, final: qty, basis: undefined };
+    return { ...item, recommended: qty, final: qty, basis: undefined, coldStart: undefined };
   });
 
 /** 초안에 쓴 예측 모델 (#119). 예전 초안(1·2번)은 모델 정보 없음 → "-" */

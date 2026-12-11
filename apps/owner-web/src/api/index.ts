@@ -11,6 +11,7 @@ import type {
   Menu, MenuInput, ModelVersion, OrderDetail, OrderMonthSummary, OrderPeriod, OrderStatus, OrderSummary, SalesUploadColumns, SalesUploadPreview, SalesUploadResult, Store,
   MenuAlias, MenuSuggestion, UnmatchedMenu, StoreInput, Supplier, SupplierInput, User,
   DraftBasis, DraftEventFactor, StoreEvent, StoreEventInput, StoreEventType, // 매장 일정 (#142)
+  ColdStartBasis, // 콜드스타트 기준 (#171)
 } from '../types';
 import { BUSINESS_TYPE } from '../constants';
 import { ApiError, USE_MOCK, mockList, mockResponse, mockScenario, request, tokenStorage } from './client';
@@ -460,7 +461,7 @@ type DraftItemResponse = {
   forecastQty?: number | null;
   currentStock?: number | null;
   // 예측 근거 (#65, predict_reason 대체)
-  explanation?: { factors?: DraftFactorResponse[]; coldStart?: boolean } | null;
+  explanation?: { factors?: DraftFactorResponse[]; coldStart?: boolean; coldStartBasis?: ColdStartBasis[] } | null;
   unitPrice?: number | null;
   packSize?: number | null;
   // 초안 재생성 때 추천값이 바뀌어 수정값이 초기화됐으면 true + 예전 수정값 (#78, #85)
@@ -522,7 +523,8 @@ const toDraftSummary = (draft: DraftResponse): DraftSummary => ({
 function explanationText(explanation: DraftItemResponse['explanation']): string | undefined {
   // 일정 요인(event:*)은 근거 줄에 따로 보여줘서 여기선 뺌 (#142)
   const labels = (explanation?.factors ?? []).filter((factor) => !factor.feature.startsWith('event:')).map((factor) => factor.label).filter((label) => !!label);
-  if (explanation?.coldStart) labels.push('판매 이력이 적어 추정한 값이에요');
+  // 콜드스타트 기준(#171)이 있으면 근거 패널에 따로 보여줘서 일반 안내는 뺌
+  if (explanation?.coldStart && !explanation.coldStartBasis?.length) labels.push('판매 이력이 적어 추정한 값이에요');
   return labels.length ? labels.join(' · ') : undefined;
 }
 
@@ -548,6 +550,7 @@ async function fetchDraft(id: number): Promise<DraftDetail> {
       factors: [],
       reason: explanationText(line.explanation),
       basis: draftBasis(line.explanation),
+      coldStart: line.explanation?.coldStartBasis?.length ? line.explanation.coldStartBasis : undefined,
       adjustmentReset: isReset(line),
       previousAdjusted: line.previousAdjustedQuantity != null ? Number(line.previousAdjustedQuantity) : null,
     };
