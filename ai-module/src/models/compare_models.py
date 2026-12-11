@@ -43,6 +43,7 @@ MIN_HISTORY_DAYS = 90  # 이보다 짧은 매장은 제외 (예: 자판기 index
 SERVER_MODEL_NAMES = {
     "prophet_per_series": "menu_demand",               # Prophet 기준선 (#72)
     "lgbm_calendar": "menu_demand_lgbm_global",        # 글로벌 LightGBM (서비스 모델)
+    "naive_lag7": "menu_demand_naive_lag7",            # 지난주 같은 요일 (기준선, 지표만 등록 #181)
 }
 BACKTEST_SAMPLE_MAX = 60  # #107: backtest_sample 최대 60개
 
@@ -157,12 +158,15 @@ def build_model_metrics(results: pd.DataFrame, train_scores: pd.DataFrame, dates
         folds = []
         for fold, fold_part in part.groupby("fold"):
             test_score = score(fold_part["actual"], fold_part["pred"])
-            train_score = train_scores[(train_scores["model"] == model) & (train_scores["fold"] == fold)].iloc[0]
+            match = train_scores[(train_scores["model"] == model) & (train_scores["fold"] == fold)]
+            # naive_lag7 은 학습 단계가 없어 학습 오차가 없다 → null (#181)
+            train_wape = round(float(match["train_wape"].iloc[0]), 4) if not match.empty else None
+            train_mae = round(float(match["train_mae"].iloc[0]), 3) if not match.empty else None
             folds.append({
                 "fold": int(fold),
-                "train_wape": round(float(train_score["train_wape"]), 4),
+                "train_wape": train_wape,
                 "test_wape": round(test_score["wape"], 4),
-                "train_mae": round(float(train_score["train_mae"]), 3),
+                "train_mae": train_mae,
                 "test_mae": round(test_score["mae"], 3),
             })
         metrics_by_model[server_name] = {
