@@ -194,6 +194,24 @@ export type DraftEventFactor = {
 /** 추천 근거: 예측 재료량(menu:* effect 합) + 일정 요인 */
 export type DraftBasis = { forecast: number | null; events: DraftEventFactor[] };
 
+/**
+ * 콜드스타트 기준 (#171, 서버 explanation.cold_start_basis): 판매 기록이 14일 미만인 메뉴를 무엇으로 계산했는지
+ * - OWN_AVERAGE: 이 메뉴의 최근 판매 평균 / CATEGORY_AVERAGE: 판매가 없는 신메뉴라 같은 분류 다른 메뉴들의 평균
+ */
+export type ColdStartMethod = 'OWN_AVERAGE' | 'CATEGORY_AVERAGE';
+export type ColdStartBasis = {
+  menuId: number;
+  menuName: string;
+  method: ColdStartMethod;
+  category: string | null;
+  historyDays: number; // 이 메뉴 판매 기록 날짜 수
+  periodFrom: string; // 평균 기간 (YYYY-MM-DD)
+  periodTo: string;
+  salesDays: number; // 나눈 판매일 수
+  menuCount: number; // 평균에 쓴 메뉴 수 (자기 평균은 1)
+  dailyQty: number; // 메뉴 하루 수요
+};
+
 /** 발주 초안 예측 모델 (서버 model_name / model_version / algorithm) */
 export type DraftModel = { name: string; version: string | null; algorithm: string | null };
 
@@ -230,6 +248,7 @@ export type DraftItem = {
    * 서버 explanation.factors 의 menu:* (예측) 과 event:* (일정, #141) 를 나눠 담음. 둘 다 없으면 undefined
    */
   basis?: DraftBasis;
+  coldStart?: ColdStartBasis[]; // 콜드스타트 기준 (#171). 없으면 undefined
 };
 
 export type DraftDetail = DraftSummary & { items: DraftItem[] };

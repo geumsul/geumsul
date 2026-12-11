@@ -36,6 +36,10 @@
 .drafts-page .event-basis, .draft-detail-page .event-basis { margin: 4px 0 12px; padding: 11px 14px; border: 1px solid #dbe7f8; border-radius: 8px; background: #f6faff; }
 .drafts-page .event-basis-formula, .draft-detail-page .event-basis-formula { display: flex; align-items: center; gap: 6px; color: #1f5fb8; font-size: 13px; font-weight: 800; }
 .drafts-page .event-basis ul, .draft-detail-page .event-basis ul { margin: 6px 0 0 21px; color: #5f6c7e; font-size: 12px; line-height: 1.7; }
+/* 콜드스타트 기준 (#171): 일정 칩·근거와 같은 모양, 주황 계열 */
+.drafts-page .event-basis-chip.cold-start-chip, .draft-detail-page .event-basis-chip.cold-start-chip { color: #a5560b; background: #fff1e0; }
+.drafts-page .cold-start-basis, .draft-detail-page .cold-start-basis { border-color: #f6dfc2; background: #fffaf3; }
+.drafts-page .cold-start-basis .event-basis-formula, .draft-detail-page .cold-start-basis .event-basis-formula { color: #a5560b; }
 .drafts-page .draft-generate-warnings, .draft-detail-page .draft-generate-warnings { display: grid; gap: 6px; margin: 8px 0 14px; padding: 0; list-style: none; }
 .drafts-page .draft-generate-warnings li, .draft-detail-page .draft-generate-warnings li { display: flex; align-items: center; gap: 8px; padding: 10px 13px; border: 1px solid #f3d2a6; border-radius: 8px; color: #9a5119; background: #fff8ec; font-size: 13px; font-weight: 600; }
 .drafts-page .draft-generate-warnings li span, .draft-detail-page .draft-generate-warnings li span { flex: 1; }

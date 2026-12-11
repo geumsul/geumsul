@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react';
 import { draftsApi, modelVersionsApi, suppliersApi } from '../api';
-import type { DraftDetail, DraftGenerateResult, DraftGenerateWarning, DraftItem, DraftModel, DraftStatus, Supplier } from '../types';
+import type { ColdStartBasis, ColdStartMethod, DraftDetail, DraftGenerateResult, DraftGenerateWarning, DraftItem, DraftModel, DraftStatus, Supplier } from '../types';
 import { useAsync } from '../hooks/useAsync';
 import { formatDate, formatDayOfMonth, formatRelative, formatWeekday, formatWon, localDateString } from '../utils/format';
 
@@ -45,6 +45,19 @@ function GenerateWarnings({ warnings, onOpenEvents }: { warnings: DraftGenerateW
         {onOpenEvents && warning.eventIds.length > 0 && <button type="button" onClick={() => onOpenEvents(warning.eventIds)}>일정 확인</button>}</li>
     ))}</ul>
   );
+}
+
+/** 콜드스타트 기준 (#171): 칩 이름, 설명 문구, 계산 근거 한 줄 */
+const COLD_START_CHIP: Record<ColdStartMethod, string> = { OWN_AVERAGE: '최근 평균', CATEGORY_AVERAGE: '분류 평균' };
+const COLD_START_TEXT: Record<ColdStartMethod, string> = {
+  OWN_AVERAGE: '판매 기록이 짧아 이 메뉴의 최근 평균으로 계산',
+  CATEGORY_AVERAGE: '새 메뉴라 같은 분류 평균으로 계산',
+};
+function coldStartDetail(basis: ColdStartBasis) {
+  const daily = `하루 ${basis.dailyQty.toLocaleString(undefined, { maximumFractionDigits: 1 })}개`;
+  return basis.method === 'OWN_AVERAGE'
+    ? `판매 기록 ${basis.historyDays}일 · 최근 평균 ${daily}`
+    : `${basis.category ? `'${basis.category}' 분류 ` : ''}메뉴 ${basis.menuCount}개 평균 ${daily}`;
 }
 
 /** 추천 근거 한 줄 (#142): "예측 3,580 g + 단체 주문 720 g 반영" (휴무는 −) */
@@ -228,7 +241,9 @@ function DraftDetailView({ draftId, generated, onBack, onChanged, onOpenEvents }
                         <tr className={`draft-item-row ${expanded ? 'expanded' : ''} ${!item.supplier ? 'unassigned-row' : ''} ${reset ? 'reset-row' : ''}`} onClick={() => setExpandedId(expanded ? null : item.id)}>
                           <td><div className="inventory-name"><span>{item.name.slice(0, 1)}</span><div><strong>{item.name}</strong><small>{item.detail}</small>
                             {/* 매장 일정이 반영된 품목 (#142) */}
-                            {item.basis?.events.map((event) => <em key={`${event.type}-${event.eventDate}-${event.label}`} className={`event-basis-chip event-type-${event.type}`}>{EVENT_TYPE_LABEL[event.type]} {event.effect < 0 ? '−' : '+'}{Math.abs(event.effect).toLocaleString()} {item.unit}</em>)}</div></div></td>
+                            {item.basis?.events.map((event) => <em key={`${event.type}-${event.eventDate}-${event.label}`} className={`event-basis-chip event-type-${event.type}`}>{EVENT_TYPE_LABEL[event.type]} {event.effect < 0 ? '−' : '+'}{Math.abs(event.effect).toLocaleString()} {item.unit}</em>)}
+                            {/* 콜드스타트로 계산한 메뉴가 들어간 품목 (#171), 방식별로 칩 1개 */}
+                            {[...new Set(item.coldStart?.map((basis) => basis.method))].map((method) => <em key={method} className={`event-basis-chip cold-start-chip cold-start-${method}`} title={COLD_START_TEXT[method]}>{COLD_START_CHIP[method]}</em>)}</div></div></td>
                           <td className="right">{qty(item.stock, item.unit)}</td>
                           <td className="right"><strong>{qty(item.demand, item.unit)}</strong></td>
                           <td className="right recommended-qty"><Icon name="sparkle" size={14} /> {item.recommended.toLocaleString()} {item.unit}</td>
@@ -260,6 +275,10 @@ function DraftDetailView({ draftId, generated, onBack, onChanged, onOpenEvents }
                             {!!item.basis?.events.length && <div className="event-basis">
                               <p className="event-basis-formula"><Icon name="calendar" size={15} />{basisText(item)}</p>
                               <ul>{item.basis.events.map((event) => <li key={`${event.type}-${event.eventDate}-${event.label}`}>{event.label}</li>)}</ul>
+                            </div>}
+                            {!!item.coldStart?.length && <div className="event-basis cold-start-basis">
+                              <p className="event-basis-formula"><Icon name="alert" size={15} />판매 기록이 짧은 메뉴는 AI 예측 대신 최근 판매 평균으로 계산했어요</p>
+                              <ul>{item.coldStart.map((basis) => <li key={basis.menuId}><b>{basis.menuName}</b>: {COLD_START_TEXT[basis.method]} ({coldStartDetail(basis)})</li>)}</ul>
                             </div>}
                             {item.reason && <p className="prediction-empty">{item.reason}</p>}
                             {item.factors.length === 0 ? !item.reason && <p className="prediction-empty">이 품목은 표시할 근거가 없어요.</p> : (
