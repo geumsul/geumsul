@@ -1,0 +1,12 @@
+/* 메뉴 상세: POS 메뉴 이름(별칭) 목록 (#174) */
+.menus-page .menu-alias-section { padding: 16px 22px 20px; border-top: 1px solid #eef1f5; }
+.menus-page .menu-alias-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+.menus-page .menu-alias-title strong { color: #354257; font-size: 13px; font-weight: 800; }
+.menus-page .menu-alias-title span { color: #8993a1; font-size: 12px; }
+.menus-page .menu-alias-empty { margin-top: 10px; color: #9aa4b2; font-size: 12px; }
+.menus-page .menu-alias-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; padding: 0; list-style: none; }
+.menus-page .menu-alias-list li { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 4px 0 12px; border: 1px solid #d9e3f0; border-radius: 999px; background: #f6f9fe; color: #2f4a70; font-size: 12px; font-weight: 700; }
+.menus-page .menu-alias-list button { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; color: #8993a1; }
+.menus-page .menu-alias-list button:hover:not(:disabled) { color: #d4484d; background: #fdeeee; }
+.menus-page .menu-alias-list button:disabled { opacity: .5; }
+.menus-page .menu-alias-section .form-error { margin-top: 8px; }
