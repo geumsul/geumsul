@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { menuAliasesApi, menusApi, salesApi } from '../api';
-import type { Menu, MenuSuggestion, SalesUploadColumns, SalesUploadPreview, SalesUploadResult, UnmatchedMenu } from '../types';
+import type { Menu, MenuSuggestion, SalesUploadColumns, SalesUploadPreview, SalesUploadResult, StockShortageWarning, UnmatchedMenu } from '../types';
 import { useAsync } from '../hooks/useAsync';
 import { formatDateTime } from '../utils/format';
 import { Icon } from '../components/Icon';
@@ -182,8 +182,24 @@ function UnmatchedPanel({ unmatched, onSaved }: { unmatched: UnmatchedMenu[]; on
   );
 }
 
-/** 업로드 결과 카드. 못 찾은 메뉴 이름이 있으면 연결 패널 (#174) */
-function UploadResult({ result, onReprocess }: { result: SalesUploadResult; onReprocess?: () => Promise<void> }) {
+/** 재고 기록 부족 경고 (#185): 판매는 저장됐고, 이 재료 재고는 0으로 맞춤 → 실사로 맞추라고 안내 */
+function StockWarnings({ warnings, onOpenInventory }: { warnings: StockShortageWarning[]; onOpenInventory?: () => void }) {
+  const amount = (value: number, unit: string) => `${value.toLocaleString()} ${unit}`;
+  return (
+    <div className="stock-warning-box" role="alert">
+      <ul>{warnings.map((warning) => (
+        <li key={warning.productId}><Icon name="alert" size={16} />
+          <span><strong>{warning.productName} 재고 기록이 실제보다 적어요. 재고 화면에서 실사로 맞춰주세요.</strong>
+            <small>기록상 재고 {amount(warning.recordedStock, warning.unit)} · 이번 판매에 필요 {amount(warning.required, warning.unit)} · 부족 {amount(warning.shortage, warning.unit)} → 재고를 0으로 맞췄어요</small></span>
+        </li>
+      ))}</ul>
+      {onOpenInventory && <button type="button" onClick={onOpenInventory}>재고 화면으로 가기 <Icon name="chevron" size={15} /></button>}
+    </div>
+  );
+}
+
+/** 업로드 결과 카드. 못 찾은 메뉴 이름이 있으면 연결 패널 (#174), 재고 기록 부족이면 경고 (#185) */
+function UploadResult({ result, onReprocess, onOpenInventory }: { result: SalesUploadResult; onReprocess?: () => Promise<void>; onOpenInventory?: () => void }) {
   return (
     <section className="upload-result-card">
       <div className="result-heading">
@@ -195,6 +211,7 @@ function UploadResult({ result, onReprocess }: { result: SalesUploadResult; onRe
         <div><span className="summary-icon success-icon"><Icon name="check" size={20} /></span><p>저장됨<strong>{result.success} <small>건</small></strong></p></div>
         <div><span className="summary-icon failure-icon"><Icon name="alert" size={20} /></span><p>오류 행<strong>{result.failed} <small>건</small></strong></p></div>
       </div>
+      {!result.rejected && result.warnings.length > 0 && <StockWarnings warnings={result.warnings} onOpenInventory={onOpenInventory} />}
       {result.rejected && (
         <p className="upload-rejected-note"><Icon name="alert" size={16} />한 줄이라도 틀리면 파일 전체가 저장되지 않아요. 아래 행을 고친 뒤 파일을 다시 올려주세요.</p>
       )}
@@ -218,8 +235,8 @@ function UploadResult({ result, onReprocess }: { result: SalesUploadResult; onRe
   );
 }
 
-/** 판매 데이터 업로드 */
-export function SalesUploadPage() {
+/** 판매 데이터 업로드. onOpenInventory: 재고 부족 경고의 "재고 화면으로 가기" (#185) */
+export function SalesUploadPage({ onOpenInventory }: { onOpenInventory?: () => void }) {
   const history = useAsync(() => salesApi.history(), []);
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -328,7 +345,7 @@ export function SalesUploadPage() {
         {uploadError && <p className="form-error"><Icon name="alert" size={16} />{uploadError}</p>}
       </section>
 
-      {result && <UploadResult result={result} onReprocess={lastSent ? reprocess : undefined} />}
+      {result && <UploadResult result={result} onReprocess={lastSent ? reprocess : undefined} onOpenInventory={onOpenInventory} />}
 
       {/* 업로드 이력 (GET /sales/uploads) */}
       <section className="upload-history-card">

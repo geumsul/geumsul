@@ -120,6 +120,18 @@ export type SalesUploadResult = {
   rejected?: boolean;
   /** 못 찾은 메뉴 이름 (#174). 이력 목록에는 없음 → [] */
   unmatched: UnmatchedMenu[];
+  /** 재고 기록이 판매량보다 적었던 재료 (#185). 판매는 저장됐고 그 재료 재고는 0으로 맞춤. 이력 목록에는 없음 → [] */
+  warnings: StockShortageWarning[];
+};
+
+/** 판매 차감 때 기록상 재고가 모자랐던 재료 (#185, 서버 warnings) */
+export type StockShortageWarning = {
+  productId: number;
+  productName: string;
+  unit: string; // 화면 단위 (g, ml, 개 ...)
+  recordedStock: number; // 차감 전 기록상 재고
+  required: number; // 이번 판매로 필요한 양
+  shortage: number; // 모자란 양
 };
 
 /** 업로드에서 못 찾은 POS 메뉴 이름 (#174) */

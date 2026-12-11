@@ -54,10 +54,10 @@ function resolveColumns(columns: string[], picked?: SalesUploadColumns): [number
 export const SALES_CSV_TEMPLATE = `판매일자,메뉴명,판매수량\n${day(0)},아메리카노,42\n${day(0)},카페라떼,18\n${day(0)},치즈케이크,5\n`;
 
 const history: SalesUploadResult[] = [
-  { id: 4, fileName: `menu_sales_${day(-1)}.csv`, uploadedAt: at(-1, 23, 42), total: 12, success: 12, failed: 0, failures: [], unmatched: [] },
-  { id: 3, fileName: `menu_sales_${day(-2)}.csv`, uploadedAt: at(-2, 23, 38), total: 12, success: 0, failed: 1, failures: [], rejected: true, unmatched: [] },
-  { id: 2, fileName: `menu_sales_${day(-3)}.csv`, uploadedAt: at(-3, 23, 45), total: 11, success: 11, failed: 0, failures: [], unmatched: [] },
-  { id: 1, fileName: `menu_sales_${day(-4)}.csv`, uploadedAt: at(-4, 23, 41), total: 12, success: 12, failed: 0, failures: [], unmatched: [] },
+  { id: 4, fileName: `menu_sales_${day(-1)}.csv`, uploadedAt: at(-1, 23, 42), total: 12, success: 12, failed: 0, failures: [], unmatched: [], warnings: [] },
+  { id: 3, fileName: `menu_sales_${day(-2)}.csv`, uploadedAt: at(-2, 23, 38), total: 12, success: 0, failed: 1, failures: [], rejected: true, unmatched: [], warnings: [] },
+  { id: 2, fileName: `menu_sales_${day(-3)}.csv`, uploadedAt: at(-3, 23, 45), total: 11, success: 11, failed: 0, failures: [], unmatched: [], warnings: [] },
+  { id: 1, fileName: `menu_sales_${day(-4)}.csv`, uploadedAt: at(-4, 23, 41), total: 12, success: 12, failed: 0, failures: [], unmatched: [], warnings: [] },
 ];
 
 /** 올린 파일을 진짜로 읽어서 날짜 형식, 메뉴명, 수량 검사함 (서버가 할 일 흉내). 고른 열 기준 (#173)
@@ -83,6 +83,8 @@ function checkRows(rows: string[][], [dateAt, menuAt, quantityAt]: [number, numb
   return { total: rows.length, failures, unmatched: [...unmatched.values()] };
 }
 
+const MOCK_MILK_STOCK = 3000; // 재고 부족 경고 확인용 우유 기록 재고 (ml)
+
 export const salesMock = {
   history: () => history,
   preview: async (file: File): Promise<SalesUploadPreview> => {
@@ -93,7 +95,14 @@ export const salesMock = {
   },
   upload: async (file: File, columns?: SalesUploadColumns) => {
     const table = await readTable(file);
-    const { total, failures, unmatched } = checkRows(table.rows, resolveColumns(table.columns, columns));
+    const picked = resolveColumns(table.columns, columns);
+    const { total, failures, unmatched } = checkRows(table.rows, picked);
+    // 재고 기록 부족 경고 (#185, 서버 warnings 와 같은 모양): 라떼류 1잔 = 우유 200ml, mock 우유 기록 3,000ml 기준
+    const latteCups = table.rows.filter((row) => (row[picked[1]] ?? '').includes('라떼')).reduce((sum, row) => sum + (Number(row[picked[2]]) || 0), 0);
+    const milkNeeded = latteCups * 200;
+    const warnings = !failures.length && milkNeeded > MOCK_MILK_STOCK
+      ? [{ productId: 3, productName: '우유', unit: 'ml', recordedStock: MOCK_MILK_STOCK, required: milkNeeded, shortage: milkNeeded - MOCK_MILK_STOCK }]
+      : [];
     const result: SalesUploadResult = {
       id: Math.max(0, ...history.map((entry) => entry.id)) + 1,
       fileName: file.name,
@@ -105,6 +114,7 @@ export const salesMock = {
       failures,
       rejected: failures.length > 0,
       unmatched,
+      warnings,
     };
     history.unshift(result);
     return result;

@@ -378,6 +378,8 @@ type SalesUploadResponse = {
   failed: number;
   failures?: { row: number; content: string; reason: string; hint: string }[];
   unmatched?: UnmatchedMenu[]; // #174, 업로드 응답에만 있음
+  // #185, 업로드 응답에만 있음. unit 은 서버 값(ml, ea ...) → upload() 에서 화면 단위로 바꿈
+  warnings?: { productId: number; productName: string; unit: string | null; recordedStock: number; required: number; shortage: number }[];
 };
 
 const toUploadResult = (result: SalesUploadResponse): SalesUploadResult => ({
@@ -390,6 +392,7 @@ const toUploadResult = (result: SalesUploadResponse): SalesUploadResult => ({
   failures: result.failures ?? [],
   rejected: !result.saved,
   unmatched: result.unmatched ?? [],
+  warnings: [],
 });
 
 export const salesApi = {
@@ -418,7 +421,20 @@ export const salesApi = {
     if (columns?.dateColumn) form.append('date_column', columns.dateColumn);
     if (columns?.menuColumn) form.append('menu_column', columns.menuColumn);
     if (columns?.quantityColumn) form.append('quantity_column', columns.quantityColumn);
-    return toUploadResult(await request<SalesUploadResponse>('/sales/upload', { method: 'POST', body: form }));
+    const response = await request<SalesUploadResponse>('/sales/upload', { method: 'POST', body: form });
+    const result = toUploadResult(response);
+    if (response.warnings?.length) {
+      // 재고 부족 경고 (#185): 단위는 품목 옵션 라벨로 (못 받으면 서버 값 그대로)
+      const labels = await productLabels().catch(() => null);
+      result.warnings = response.warnings.map((warning) => ({
+        ...warning,
+        recordedStock: Number(warning.recordedStock),
+        required: Number(warning.required),
+        shortage: Number(warning.shortage),
+        unit: labels ? labels.unitLabel(warning.unit) : warning.unit ?? '',
+      }));
+    }
+    return result;
   },
   /** 메뉴 판매 CSV 양식 (판매일자,메뉴명,판매수량). 서버 #29 형식과 같음 */
   template: () => SALES_CSV_TEMPLATE,
