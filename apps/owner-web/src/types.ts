@@ -384,7 +384,7 @@ export type ModelMetrics = {
 /** GET /model-versions 한 줄 (최신순 배열) */
 export type ModelVersion = {
   id: number;
-  name: string; // menu_demand = Prophet 기준선, menu_demand_lgbm_global = LightGBM
+  name: string; // menu_demand_naive_lag7 = 기준선(지난주 같은 요일), menu_demand = Prophet(이전 모델), menu_demand_lgbm_global = LightGBM
   version: string;
   algorithm: string;
   metrics: ModelMetrics | null;

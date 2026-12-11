@@ -89,7 +89,7 @@ function GeneratedNotice({ result, onClose, onOpenEvents }: { result: DraftGener
 }
 
 /** 예측 모델 화면 이름 (#122). 모르는 모델은 서버 이름 그대로 */
-const DRAFT_MODEL_LABELS: Record<string, string> = { menu_demand_lgbm_global: '글로벌 LightGBM', menu_demand: 'Prophet (기준선)' };
+const DRAFT_MODEL_LABELS: Record<string, string> = { menu_demand_lgbm_global: '글로벌 LightGBM', menu_demand: 'Prophet (이전 모델)' };
 
 /**
  * 초안에 쓴 예측 모델 + 평균 오차(WAPE) (#122, 예전 "예측 신뢰도 %" 자리)
