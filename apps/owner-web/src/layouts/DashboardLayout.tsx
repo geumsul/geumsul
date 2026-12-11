@@ -98,7 +98,7 @@ export function DashboardLayout({ user, store, initialPage = 'home', onStoreChan
         {page === 'suppliers' && <SuppliersPage />}
         {page === 'menus' && <MenusPage />}
         {page === 'events' && <StoreEventsPage focusIds={eventFocus} onOpenMenus={() => setPage('menus')} />}
-        {page === 'sales' && <SalesUploadPage />}
+        {page === 'sales' && <SalesUploadPage onOpenInventory={() => setPage('inventory')} />}
         {page === 'performance' && <ModelPerformancePage />}
         {page === 'settings' && <StoreSettingsPage onStoreChange={onStoreChange} onRegisterStore={onRegisterStore} />}
       </main>

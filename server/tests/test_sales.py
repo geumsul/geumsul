@@ -223,15 +223,71 @@ def test_invalid_rows_are_reported_and_nothing_saved(client):
     assert stock(client, headers) == {"원두": 1000, "우유": 2000}
 
 
-def test_insufficient_stock_rejects_upload(client):
-    headers, _ = setup(client)
-    # 아메리카노 100잔 = 원두 1800g 필요, 재고 1000g
-    res = upload(client, headers, (HEADER + "2026-11-01,아메리카노,100,450000\n").encode())
-    assert res.status_code == 400
-    assert "원두(현재 1000, 필요 1800)" in res.json()["detail"]
+# ---------- 재고 기록이 모자라도 판매는 저장 (#185) ----------
 
-    assert client.get(SALES_URL, headers=headers).json() == []
-    assert stock(client, headers) == {"원두": 1000, "우유": 2000}
+def test_insufficient_stock_saves_sales_with_warning(client):
+    headers, ids = setup(client)
+    # 카페라떼 6잔 = 원두 108g(재고 1000, 충분) + 우유 1200ml / 아메리카노 50잔 = 원두 900g → 원두 합 1008g > 1000g
+    csv_text = HEADER + "2026-11-01,아메리카노,50,225000\n2026-11-01,카페라떼,6,30000\n"
+    res = upload(client, headers, csv_text.encode())
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["saved"] is True and body["created"] == 2
+    assert body["warnings"] == [{
+        "product_id": ids["bean"], "product_name": "원두", "unit": "g",
+        "recorded_stock": 1000, "required": 1008, "shortage": 8,
+    }]
+    assert "재고를 0으로 맞췄습니다" in body["message"]
+
+    # 판매는 모두 저장, 원두는 0, 우유는 정상 차감 (2000 − 1200)
+    sales = client.get(SALES_URL, headers=headers).json()
+    assert sorted((s["menu_id"], s["quantity"]) for s in sales) == sorted([(ids["americano"], 50), (ids["latte"], 6)])
+    assert stock(client, headers) == {"원두": 0, "우유": 800}
+
+
+def test_insufficient_stock_log_is_marked(client):
+    headers, ids = setup(client)
+    upload(client, headers, (HEADER + "2026-11-01,아메리카노,100,450000\n").encode())
+
+    logs = client.get("/api/v1/inventory/logs", headers=headers).json()
+    sale_logs = [log for log in logs if log["change_type"] == "SALE"]
+    assert len(sale_logs) == 1
+    [log] = sale_logs
+    assert log["amount"] == -1000 and log["after_quantity"] == 0  # 기록상 재고만큼만 뺌
+    assert log["notes"].startswith("판매 차감(재고 부족)")
+    assert "기록상 재고 1000, 필요 1800, 부족 800" in log["notes"]
+
+
+def test_no_warning_when_stock_is_enough(client):
+    headers, _ = setup(client)
+    body = upload(client, headers, (HEADER + "2026-11-01,아메리카노,3,13500\n").encode()).json()
+    assert body["warnings"] == []
+    assert body["message"] == "판매 데이터 업로드가 완료되었습니다."
+
+
+def test_product_without_inventory_row_warns_and_stays_zero(client):
+    headers = owner_with_store(client)
+    syrup = create_product(client, headers, "시럽", "ml")  # 입고한 적 없음 (재고 행 없음)
+    create_menu(client, headers, "바닐라라떼", [{"product_id": syrup, "quantity": 20}])
+
+    body = upload(client, headers, (HEADER + "2026-11-01,바닐라라떼,2,10000\n").encode()).json()
+    assert body["saved"] is True
+    assert [(w["product_name"], w["recorded_stock"], w["required"], w["shortage"]) for w in body["warnings"]] == [
+        ("시럽", 0, 40, 40)
+    ]
+    assert stock(client, headers) == {"시럽": 0}
+
+
+def test_zero_stock_after_shortage_shows_on_dashboard(client):
+    headers = owner_with_store(client)
+    res = client.post("/api/v1/products/", json={"name": "원두", "unit": "g", "safety_stock": 300}, headers=headers)
+    bean = res.json()["id"]
+    receive(client, headers, bean, 1000)
+    create_menu(client, headers, "아메리카노", [{"product_id": bean, "quantity": 18}])
+    upload(client, headers, (HEADER + "2026-11-01,아메리카노,100,450000\n").encode())
+
+    shortages = client.get("/api/v1/dashboard/summary", headers=headers).json()["shortages"]
+    assert [(s["name"], s["stock"], s["safety_stock"]) for s in shortages] == [("원두", 0, 300)]
 
 
 def test_deleted_menu_is_rejected(client):
@@ -290,12 +346,13 @@ def test_upload_history_limit(client):
 
 
 def test_rejected_requests_are_not_in_history(client):
-    """헤더 오류·재고 부족(400)은 이력에 남지 않는다."""
+    """헤더 오류(400)는 이력에 남지 않는다. 재고 부족은 #185부터 저장되므로 이력에 남는다."""
     headers, _ = setup(client)
     assert upload(client, headers, b"sale_date,quantity\n2026-11-01,3\n").status_code == 400
-    assert upload(client, headers, (HEADER + "2026-11-01,아메리카노,100,450000\n").encode()).status_code == 400
-
     assert client.get(UPLOADS_URL, headers=headers).json() == []
+
+    assert upload(client, headers, (HEADER + "2026-11-01,아메리카노,100,450000\n").encode()).status_code == 200
+    assert [u["saved"] for u in client.get(UPLOADS_URL, headers=headers).json()] == [True]
 
 
 def test_upload_history_only_my_store(client):

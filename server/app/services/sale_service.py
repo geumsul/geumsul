@@ -5,7 +5,8 @@
 2. 같은 (메뉴, 날짜) 는 합산
 3. 재료 소진량 = (이번 판매 수량 - 이미 저장된 판매 수량) × 레시피 1개당 사용량
    → 같은 파일을 다시 올려도 두 번 차감되지 않고, 수량을 고쳐 올리면 차이만큼만 반영된다.
-4. 재고가 모자란 재료가 있으면 아무것도 저장하지 않는다 (400)
+4. 기록상 재고보다 많이 쓰는 재료가 있어도 판매는 저장한다 (#185, 판매는 이미 일어난 일)
+   → 그 재료는 재고를 0으로 맞추고 inventory_logs 메모에 "판매 차감(재고 부족)", 응답 warnings 로 알려준다
 5. 판매 저장 + 재고 차감 + inventory_logs 기록 + 업로드 이력(sales_uploads)을 한 번에 commit (실패하면 전부 취소)
 
 잘못된 줄이 있어 저장하지 않은 업로드도 이력(saved=false)은 남긴다. (#54)
@@ -119,9 +120,11 @@ def _upload_result(
     updated: int,
     failures: list[dict],
     unmatched: list[dict] | None = None,
+    warnings: list[dict] | None = None,
 ) -> dict:
     return {
         "unmatched": unmatched or [],
+        "warnings": warnings or [],
         "id": upload.id,
         "file_name": upload.file_name,
         "uploaded_at": upload.uploaded_at,
@@ -429,11 +432,13 @@ class SaleService:
 
         usage = {pid: _round_quantity(amount) for pid, amount in usage.items() if _round_quantity(amount) != 0}
 
-        # ---------- 3. 재고 부족 확인 (하나라도 모자라면 아무것도 저장 안 함) ----------
+        # ---------- 3. 재고 부족 확인 (#185: 판매는 저장하고 경고만) ----------
+        # 판매는 이미 일어난 일이라 버리지 않는다. 기록상 재고가 모자란 재료는 4단계에서 0으로 맞춘다
+        warnings: list[dict] = []
         if usage:
-            names = {
-                pid: name
-                for pid, name in db.query(Product.id, Product.name).filter(Product.store_id == store_id).all()
+            products = {
+                p.id: p
+                for p in db.query(Product).filter(Product.store_id == store_id, Product.id.in_(list(usage.keys()))).all()
             }
             current = {
                 pid: Decimal(qty)
@@ -441,21 +446,20 @@ class SaleService:
                 .filter(Inventory.store_id == store_id, Inventory.product_id.in_(list(usage.keys())))
                 .all()
             }
-            shortages = [
-                f"{names.get(pid, pid)}(현재 {format_quantity(current.get(pid, Decimal('0')))}, "
-                f"필요 {format_quantity(amount)})"
-                for pid, amount in usage.items()
-                if current.get(pid, Decimal("0")) - amount < 0
-            ]
-            if shortages:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(
-                        "재고가 부족한 재료가 있어 저장하지 않았습니다: "
-                        + ", ".join(shortages)
-                        + ". 입고나 실사 조정으로 현재 재고를 먼저 맞춰주세요."
-                    ),
-                )
+            for pid, amount in usage.items():
+                recorded = current.get(pid, Decimal("0"))
+                if recorded - amount < 0:
+                    product = products.get(pid)
+                    unit = product.unit if product else None
+                    warnings.append({
+                        "product_id": pid,
+                        "product_name": product.name if product else str(pid),
+                        "unit": getattr(unit, "value", unit),
+                        "recorded_stock": recorded,   # 기록상 재고
+                        "required": amount,           # 이번 판매로 필요한 양
+                        "shortage": amount - recorded,  # 모자란 양
+                    })
+        shortage_by_id = {w["product_id"]: w for w in warnings}
 
         # ---------- 4. 판매 저장 + 재고 차감 + 이력 기록 (한 번에 commit) ----------
         created = updated = 0
@@ -488,9 +492,19 @@ class SaleService:
                     created += 1
 
             for product_id, amount in usage.items():
-                InventoryService.apply_change(
-                    db, store_id, product_id, -amount, SALE_CHANGE_TYPE, notes, commit=False
-                )
+                short = shortage_by_id.get(product_id)
+                if short:
+                    # 기록상 재고만큼만 빼서 0으로 맞춘다 (#185). 이력 메모에 재고 부족 표시
+                    InventoryService.apply_change(
+                        db, store_id, product_id, -short["recorded_stock"], SALE_CHANGE_TYPE,
+                        f"판매 차감(재고 부족): {notes} · 기록상 재고 {format_quantity(short['recorded_stock'])}, "
+                        f"필요 {format_quantity(short['required'])}, 부족 {format_quantity(short['shortage'])} → 0으로 맞춤",
+                        commit=False,
+                    )
+                else:
+                    InventoryService.apply_change(
+                        db, store_id, product_id, -amount, SALE_CHANGE_TYPE, notes, commit=False
+                    )
 
             db.commit()
         except Exception:
@@ -498,7 +512,13 @@ class SaleService:
             raise
 
         db.refresh(upload)
-        return _upload_result(upload, "판매 데이터 업로드가 완료되었습니다.", created, updated, [])
+        message = "판매 데이터 업로드가 완료되었습니다."
+        if warnings:
+            message += (
+                f" 재고 기록이 판매량보다 적은 재료 {len(warnings)}개는 재고를 0으로 맞췄습니다."
+                " 재고 화면에서 실사로 맞춰주세요."
+            )
+        return _upload_result(upload, message, created, updated, [], warnings=warnings)
 
     @staticmethod
     def get_uploads(db: Session, store_id: int, limit: int = 20) -> list[SalesUpload]:

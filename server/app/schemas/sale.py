@@ -71,6 +71,16 @@ class UnmatchedMenu(BaseModel):
     quantity: Quantity  # 그 이름의 판매수량 합
 
 
+class StockShortageWarning(BaseModel):
+    """판매 차감 때 기록상 재고가 모자랐던 재료 (#185). 판매는 저장했고 이 재료 재고는 0으로 맞췄다."""
+    product_id: int
+    product_name: str
+    unit: Optional[str] = None  # 품목 단위 (g, ml, ea ...)
+    recorded_stock: Quantity    # 차감 전 기록상 재고
+    required: Quantity          # 이번 판매로 필요한 양
+    shortage: Quantity          # 모자란 양 = 필요량 − 기록상 재고
+
+
 class SaleUploadResult(SalesUploadHistory):
     """POST /sales/upload 응답 = 업로드 이력 + 상세."""
     message: str
@@ -78,3 +88,4 @@ class SaleUploadResult(SalesUploadHistory):
     updated: int                       # 기존 기록을 덮어쓴 (메뉴, 날짜) 건수
     failures: List[SaleUploadFailure]  # 잘못된 줄 상세 (최대 100개)
     unmatched: List[UnmatchedMenu] = []  # 못 찾은 메뉴 이름 목록 (#174, 없으면 [])
+    warnings: List[StockShortageWarning] = []  # 재고 기록이 모자랐던 재료 (#185, 없으면 [])
