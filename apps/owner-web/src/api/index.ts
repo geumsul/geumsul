@@ -8,7 +8,7 @@
  */
 import type {
   DashboardSummary, DraftDetail, DraftGenerateResult, DraftItem, DraftStatus, DraftSummary, InventoryChange, InventoryItem, Item, ItemInput,
-  Menu, MenuInput, ModelVersion, OrderDetail, OrderMonthSummary, OrderPeriod, OrderStatus, OrderSummary, SalesUploadResult, Store, StoreInput, Supplier, SupplierInput, User,
+  Menu, MenuInput, ModelVersion, OrderDetail, OrderMonthSummary, OrderPeriod, OrderStatus, OrderSummary, SalesUploadColumns, SalesUploadPreview, SalesUploadResult, Store, StoreInput, Supplier, SupplierInput, User,
   DraftBasis, DraftEventFactor, StoreEvent, StoreEventInput, StoreEventType, // 매장 일정 (#142)
 } from '../types';
 import { BUSINESS_TYPE } from '../constants';
@@ -392,13 +392,27 @@ export const salesApi = {
     if (USE_MOCK) return mockResponse(() => mockList(salesMock.history()));
     return (await request<SalesUploadResponse[]>('/sales/uploads')).map(toUploadResult);
   },
-  async upload(file: File): Promise<SalesUploadResult> {
+  /** 업로드 전 미리보기: 열 이름 + 앞 5줄 + 자동 추천 열 (#173). 저장 안 함 */
+  async preview(file: File): Promise<SalesUploadPreview> {
     if (USE_MOCK) {
-      const result = await salesMock.upload(file);
+      const preview = await salesMock.preview(file);
+      return mockResponse(() => preview);
+    }
+    const form = new FormData();
+    form.append('file', file);
+    return request<SalesUploadPreview>('/sales/upload/preview', { method: 'POST', body: form });
+  },
+  /** columns: 고른 열 이름 (#173). null인 항목은 안 보냄 → 서버가 기존 열 이름으로 자동 */
+  async upload(file: File, columns?: SalesUploadColumns): Promise<SalesUploadResult> {
+    if (USE_MOCK) {
+      const result = await salesMock.upload(file, columns);
       return mockResponse(() => result);
     }
     const form = new FormData();
     form.append('file', file);
+    if (columns?.dateColumn) form.append('date_column', columns.dateColumn);
+    if (columns?.menuColumn) form.append('menu_column', columns.menuColumn);
+    if (columns?.quantityColumn) form.append('quantity_column', columns.quantityColumn);
     return toUploadResult(await request<SalesUploadResponse>('/sales/upload', { method: 'POST', body: form }));
   },
   /** 메뉴 판매 CSV 양식 (판매일자,메뉴명,판매수량). 서버 #29 형식과 같음 */

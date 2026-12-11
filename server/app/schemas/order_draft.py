@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -11,9 +11,14 @@ DraftStatus = Literal["PENDING", "APPROVED", "REJECTED", "EXPIRED"]
 
 
 class ExplanationFactor(BaseModel):
-    feature: str                    # 요인 키 (예: "forecast_demand", "menu:아메리카노", "current_stock")
+    feature: str                    # 요인 키 (예: "forecast_demand", "menu:아메리카노", "current_stock", "event:GROUP_ORDER")
     label: str                      # 화면에 보여줄 설명 (예: "아메리카노 예측 120잔")
     effect: Optional[float] = None  # 추천 수량에 준 영향 (+ 늘림 / - 줄임, 재료 단위)
+    # ---- 매장 일정 요인(event:*)에만 있음 (#141) ----
+    event_type: Optional[str] = None   # GROUP_ORDER / EVENT / CLOSED
+    event_date: Optional[date] = None  # 일정 날짜
+    category: Optional[str] = None     # 메뉴 분류 (휴무는 null)
+    menu_qty: Optional[float] = None   # 일정으로 더해지거나(+) 빠진(−) 메뉴 개수
 
 
 class ExplanationModel(BaseModel):
@@ -23,10 +28,32 @@ class ExplanationModel(BaseModel):
     algorithm: str   # 예: lightgbm
 
 
+class ColdStartBasis(BaseModel):
+    """콜드스타트 메뉴의 대체 수요 기준 (#143).
+
+    method
+    - OWN_AVERAGE: 이 메뉴의 최근 판매 평균 (판매가 있는 메뉴)
+    - CATEGORY_AVERAGE: 같은 분류 다른 메뉴들의 최근 평균 (판매가 아예 없는 신메뉴)
+    """
+    menu_id: int
+    menu_name: str
+    method: str                     # OWN_AVERAGE / CATEGORY_AVERAGE
+    category: Optional[str] = None  # 메뉴 분류 (OWN_AVERAGE 는 분류가 없을 수 있음)
+    history_days: int    # 이 메뉴의 판매 기록 날짜 수 (14 미만)
+    period_from: date    # 평균 기간 시작 (OWN: 이 메뉴 첫 판매일, CATEGORY: 오늘 − 14)
+    period_to: date      # 평균 기간 끝 (어제)
+    sales_days: int      # 나눈 일수 = 평균 기간 중 매장 판매 기록이 있는 날짜 수
+    menu_count: int      # 평균에 쓴 메뉴 수 (OWN 은 1)
+    daily_qty: float     # 메뉴 1개 하루 평균 판매량 = 이 메뉴의 하루 예측
+
+
 class Explanation(BaseModel):
     """예측 근거 (#65, predict_reason 대체)."""
     factors: List[ExplanationFactor] = []
-    cold_start: bool = False        # 판매 이력이 부족해 대체 방식으로 예측한 메뉴가 섞였으면 true
+    # 판매 이력이 부족해 대체 방식으로 예측한 메뉴가 섞였으면 true
+    # (AI 가 붙인 forecasts.is_cold_start, 또는 #143 분류 평균)
+    cold_start: bool = False
+    cold_start_basis: List[ColdStartBasis] = []  # 대체 수요(자기 평균·분류 평균)를 쓴 메뉴별 기준 (#143). 없으면 []
     # 쓴 예측 모델 (#119). 예측 없이 안전재고만으로 들어간 품목, 모델이 섞인 품목, #119 이전 초안은 null
     model: Optional[ExplanationModel] = None
 
@@ -111,6 +138,20 @@ class SkippedMenu(BaseModel):
     menu_name: str
 
 
+class DraftWarning(BaseModel):
+    """초안은 만들었지만 사장님 확인이 필요한 것 (#141).
+
+    code
+    - EVENT_ON_CLOSED_DAY: 휴무일에 단체 주문·행사가 같이 등록됨 → 휴무(0)로 계산
+    - EVENT_NOT_APPLIED: 등록한 일정이 이번 초안에 반영되지 않음 (reason 참고)
+    """
+    code: str
+    reason: Optional[str] = None  # EVENT_NOT_APPLIED 만: NO_MENU / NO_FORECAST / OUT_OF_PERIOD
+    message: str                  # 화면에 그대로 보여줄 문장
+    event_date: Optional[date] = None  # OUT_OF_PERIOD 는 여러 날짜를 묶어서 null
+    event_ids: List[int] = []     # 관련 일정 id
+
+
 class DraftGenerateResult(BaseModel):
     """POST /order-drafts/generate 응답 (#65)."""
     message: str
@@ -119,6 +160,7 @@ class DraftGenerateResult(BaseModel):
     skipped_menus: List[SkippedMenu] = []       # 예측이 없어 계산에서 빠진 메뉴
     reset_item_ids: List[int] = []              # 추천이 바뀌어 사장님 수정값을 초기화한 품목 id (#78)
     expired_draft_ids: List[int] = []           # 이번에 만료(EXPIRED) 처리한 이전 날짜 대기 초안 id (#79)
+    warnings: List[DraftWarning] = []           # 확인이 필요한 일정 등 (#141)
 
 
 class DraftApproveResponse(OrderDraftResponse):

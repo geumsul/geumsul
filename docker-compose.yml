@@ -51,6 +51,9 @@ services:
   ai-batch:
     build: ./ai-module
     profiles: ["batch"]
+    # 기본 명령 = 매일 예측 배치 (#169). 결과: data/simulated/daily_forecast.json (공유 볼륨)
+    # 필요한 환경변수 ORDERFIT_SERVER, DEMO_EMAIL, DEMO_PASSWORD, INTERNAL_API_TOKEN 은 run_daily_forecast.sh 가 -e 로 넘긴다
+    command: ["python", "-m", "src.batch.daily_forecast"]
     volumes:
       - forecast-data:/app/data/simulated
 

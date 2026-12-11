@@ -1,6 +1,53 @@
-import type { SalesUploadFailure, SalesUploadResult } from '../types';
+import type { SalesUploadColumns, SalesUploadFailure, SalesUploadPreview, SalesUploadResult } from '../types';
 import { at, day } from './time';
 import { menusMock } from './menus';
+
+/** 서버 COLUMN_ALIASES와 같은 자동 열 찾기 (#173) */
+const COLUMN_ALIASES = {
+  dateColumn: ['sale_date', '판매일자', '판매일'],
+  menuColumn: ['menu_name', '메뉴명', '메뉴'],
+  quantityColumn: ['quantity', '판매수량', '수량'],
+} as const;
+
+const suggest = (columns: string[]): SalesUploadColumns => ({
+  dateColumn: COLUMN_ALIASES.dateColumn.find((name) => columns.includes(name)) ?? null,
+  menuColumn: COLUMN_ALIASES.menuColumn.find((name) => columns.includes(name)) ?? null,
+  quantityColumn: COLUMN_ALIASES.quantityColumn.find((name) => columns.includes(name)) ?? null,
+});
+
+const isXlsx = (file: File) => file.name.toLowerCase().endsWith('.xlsx');
+
+/** mock은 브라우저에서 xlsx를 못 읽어서 POS 엑셀 예시(열 이름이 다름)를 돌려줌 */
+const xlsxSample = (): { columns: string[]; rows: string[][] } => ({
+  columns: ['매출일자', '상품명', '판매개수', '실판매금액'],
+  rows: [
+    [day(-1), '아메리카노', '42', '189000'],
+    [day(-1), '카페라떼', '18', '90000'],
+    [day(-1), '치즈케이크', '5', '32500'],
+    [day(0), '아메리카노', '38', '171000'],
+    [day(0), '카페라떼', '21', '105000'],
+  ],
+});
+
+const readCsv = async (file: File): Promise<{ columns: string[]; rows: string[][] }> => {
+  const lines = (await file.text()).replace(/^﻿/, '').split(/\r?\n/).filter((line) => line.trim());
+  const [header = '', ...body] = lines;
+  return { columns: header.split(',').map((cell) => cell.trim()), rows: body.map((line) => line.split(',').map((cell) => cell.trim())) };
+};
+
+const readTable = (file: File) => (isXlsx(file) ? Promise.resolve(xlsxSample()) : readCsv(file));
+
+/** 서버와 같은 형식·지정 열 검사 (#173). 실패하면 서버처럼 400 메시지 */
+function resolveColumns(columns: string[], picked?: SalesUploadColumns): [number, number, number] {
+  const auto = suggest(columns);
+  const chosen = { dateColumn: picked?.dateColumn || auto.dateColumn, menuColumn: picked?.menuColumn || auto.menuColumn, quantityColumn: picked?.quantityColumn || auto.quantityColumn };
+  const missing = Object.entries(chosen).filter(([, name]) => name && !columns.includes(name)).map(([, name]) => name);
+  if (missing.length) throw new Error(`지정한 열이 파일에 없습니다: ${missing.join(', ')}`);
+  if (!chosen.dateColumn || !chosen.menuColumn || !chosen.quantityColumn) throw new Error('필수 컬럼이 없습니다: 판매일자, 메뉴명, 판매수량 열을 골라주세요.');
+  const names = [chosen.dateColumn, chosen.menuColumn, chosen.quantityColumn];
+  if (new Set(names).size < names.length) throw new Error('같은 열을 두 항목에 지정했습니다.');
+  return [columns.indexOf(chosen.dateColumn), columns.indexOf(chosen.menuColumn), columns.indexOf(chosen.quantityColumn)];
+}
 
 /** 메뉴 판매 CSV 양식 (다운로드용 예시). 재료 사용량은 서버가 레시피로 계산함 */
 export const SALES_CSV_TEMPLATE = `판매일자,메뉴명,판매수량\n${day(0)},아메리카노,42\n${day(0)},카페라떼,18\n${day(0)},치즈케이크,5\n`;
@@ -12,13 +59,12 @@ const history: SalesUploadResult[] = [
   { id: 1, fileName: `menu_sales_${day(-4)}.csv`, uploadedAt: at(-4, 23, 41), total: 12, success: 12, failed: 0, failures: [] },
 ];
 
-/** 올린 CSV를 진짜로 읽어서 날짜 형식, 메뉴명, 수량 검사함 (서버가 할 일 흉내) */
-function checkCsv(text: string): { total: number; failures: SalesUploadFailure[] } {
+/** 올린 파일을 진짜로 읽어서 날짜 형식, 메뉴명, 수량 검사함 (서버가 할 일 흉내). 고른 열 기준 (#173) */
+function checkRows(rows: string[][], [dateAt, menuAt, quantityAt]: [number, number, number]): { total: number; failures: SalesUploadFailure[] } {
   const names = new Set(menusMock.names());
-  const rows = text.replace(/^﻿/, '').split(/\r?\n/).slice(1).filter((line) => line.trim());
   const failures: SalesUploadFailure[] = [];
-  rows.forEach((line, index) => {
-    const [date = '', name = '', quantity = ''] = line.split(',').map((cell) => cell.trim());
+  rows.forEach((cells, index) => {
+    const [date = '', name = '', quantity = ''] = [cells[dateAt], cells[menuAt], cells[quantityAt]];
     const row = index + 2; // 1행은 제목
     const content = [date, name, quantity].filter(Boolean).join(' · ');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -34,8 +80,15 @@ function checkCsv(text: string): { total: number; failures: SalesUploadFailure[]
 
 export const salesMock = {
   history: () => history,
-  upload: async (file: File) => {
-    const { total, failures } = checkCsv(await file.text());
+  preview: async (file: File): Promise<SalesUploadPreview> => {
+    if (!/\.(csv|xlsx)$/i.test(file.name)) throw new Error('CSV 또는 엑셀(.xlsx) 파일만 업로드 가능합니다.');
+    const { columns, rows } = await readTable(file);
+    if (!columns.some(Boolean)) throw new Error('빈 파일입니다. 첫 줄에 열 이름이 있어야 합니다.');
+    return { fileName: file.name, sheetName: isXlsx(file) ? 'Sheet1' : null, columns, rows: rows.slice(0, 5), totalRows: rows.length, suggested: suggest(columns) };
+  },
+  upload: async (file: File, columns?: SalesUploadColumns) => {
+    const table = await readTable(file);
+    const { total, failures } = checkRows(table.rows, resolveColumns(table.columns, columns));
     const result: SalesUploadResult = {
       id: Math.max(0, ...history.map((entry) => entry.id)) + 1,
       fileName: file.name,
