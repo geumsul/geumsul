@@ -1,0 +1,44 @@
+/* 매장 일정 (#142). index.css보다 먼저 불려서 화면 클래스를 앞에 붙여 우선순위 맞춤 */
+
+/* 유형 색: 단체 주문 파랑, 행사 보라, 휴무 회색 */
+.store-events-page .event-type-badge, .drafts-page .event-basis-chip, .draft-detail-page .event-basis-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 11px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.store-events-page .event-type-GROUP_ORDER, .drafts-page .event-basis-chip.event-type-GROUP_ORDER, .draft-detail-page .event-basis-chip.event-type-GROUP_ORDER { color: #1f64c4; background: #e8f1ff; }
+.store-events-page .event-type-EVENT, .drafts-page .event-basis-chip.event-type-EVENT, .draft-detail-page .event-basis-chip.event-type-EVENT { color: #7442c8; background: #f1eaff; }
+.store-events-page .event-type-CLOSED, .drafts-page .event-basis-chip.event-type-CLOSED, .draft-detail-page .event-basis-chip.event-type-CLOSED { color: #5d6977; background: #eceff3; }
+
+/* 목록 */
+.store-events-page .event-tabs { display: flex; gap: 6px; }
+.store-events-page .event-tabs button { height: 34px; padding: 0 14px; border: 1px solid #dce2e9; border-radius: 7px; color: #697688; background: white; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.store-events-page .event-tabs button.active { border-color: #2a75dc; color: #1f64c4; background: #eef5ff; }
+.store-events-page .store-events-table th:nth-child(n) { width: auto; }
+.store-events-page .store-events-table th:nth-child(1) { width: 20%; }
+.store-events-page .store-events-table th:nth-child(2) { width: 16%; }
+.store-events-page .store-events-table th:nth-child(3) { width: 13%; }
+.store-events-page .store-events-table th:nth-child(4) { width: 12%; }
+.store-events-page .store-events-table th:nth-child(6) { width: 110px; }
+.store-events-page .event-weekday { display: block; margin-top: 2px; color: #95a0ae; font-size: 12px; }
+.store-events-page .event-clash { display: block; margin-top: 4px; color: #c9572e; font-size: 12px; font-weight: 600; }
+.store-events-page .event-memo { color: #5d6a7c; }
+.store-events-page .event-focus-row td { background: #fff8ec; }
+.store-events-page .inventory-actions button.danger { border-color: #e4a9ac; color: #d2484e; background: #fff6f6; }
+.store-events-page .event-focus-notice { display: flex; align-items: center; gap: 7px; margin-bottom: 14px; padding: 11px 14px; border: 1px solid #f3d2a6; border-radius: 8px; color: #a5561c; background: #fff8ec; font-size: 13px; font-weight: 600; }
+.store-events-page .event-menu-hint { display: flex; align-items: center; gap: 7px; margin-top: 12px; color: #7b8696; font-size: 12px; }
+.store-events-page .event-menu-hint button { margin-left: 4px; padding: 0; border: 0; color: #2a6fd0; background: none; font-size: 12px; font-weight: 700; }
+
+/* 추가 창 */
+.store-events-page .event-type-picker { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.store-events-page .event-type-picker button { height: 38px; border: 1px solid #d8dee6; border-radius: 7px; color: #5c697b; background: white; font-size: 13px; font-weight: 700; }
+.store-events-page .event-type-picker button.active { border-color: #2a75dc; color: #1f64c4; background: #eef5ff; }
+.store-events-page .event-type-help { display: block; margin-top: 6px; color: #8a95a3; font-size: 12px; font-weight: 500; }
+
+/* 발주 초안: 일정 반영 근거 */
+.drafts-page .event-basis-chip, .draft-detail-page .event-basis-chip { height: 20px; margin: 4px 4px 0 0; padding: 0 7px; font-style: normal; }
+.drafts-page .event-basis, .draft-detail-page .event-basis { margin: 4px 0 12px; padding: 11px 14px; border: 1px solid #dbe7f8; border-radius: 8px; background: #f6faff; }
+.drafts-page .event-basis-formula, .draft-detail-page .event-basis-formula { display: flex; align-items: center; gap: 6px; color: #1f5fb8; font-size: 13px; font-weight: 800; }
+.drafts-page .event-basis ul, .draft-detail-page .event-basis ul { margin: 6px 0 0 21px; color: #5f6c7e; font-size: 12px; line-height: 1.7; }
+.drafts-page .draft-generate-warnings, .draft-detail-page .draft-generate-warnings { display: grid; gap: 6px; margin: 8px 0 14px; padding: 0; list-style: none; }
+.drafts-page .draft-generate-warnings li, .draft-detail-page .draft-generate-warnings li { display: flex; align-items: center; gap: 8px; padding: 10px 13px; border: 1px solid #f3d2a6; border-radius: 8px; color: #9a5119; background: #fff8ec; font-size: 13px; font-weight: 600; }
+.drafts-page .draft-generate-warnings li span, .draft-detail-page .draft-generate-warnings li span { flex: 1; }
+.drafts-page .draft-generate-warnings button, .draft-detail-page .draft-generate-warnings button { height: 28px; padding: 0 10px; border: 1px solid #e9c08d; border-radius: 6px; color: #9a5119; background: white; font-size: 12px; font-weight: 700; white-space: nowrap; }
+
+.store-events-page .event-duplicate { display: flex; gap: 7px; margin: 4px 0 10px; padding: 10px 12px; border: 1px solid #f3d2a6; border-radius: 8px; color: #9a5119; background: #fff8ec; font-size: 12px; font-weight: 600; line-height: 1.55; }

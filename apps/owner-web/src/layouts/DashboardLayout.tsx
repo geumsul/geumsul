@@ -13,8 +13,9 @@ import { MenusPage } from '../pages/MenusPage';
 import { SalesUploadPage } from '../pages/SalesUploadPage';
 import { ModelPerformancePage } from '../pages/ModelPerformancePage';
 import { StoreSettingsPage } from '../pages/StoreSettingsPage';
+import { StoreEventsPage } from '../pages/StoreEventsPage';
 
-export type PageKey = 'home' | 'drafts' | 'orders' | 'inventory' | 'items' | 'suppliers' | 'menus' | 'sales' | 'performance' | 'settings';
+export type PageKey = 'home' | 'drafts' | 'orders' | 'inventory' | 'items' | 'suppliers' | 'menus' | 'events' | 'sales' | 'performance' | 'settings';
 
 /** 사이드바 메뉴. TODO: react-router 붙이면 path도 같이 두기 */
 const MENU: { key: PageKey; label: string; icon: IconName }[] = [
@@ -25,6 +26,7 @@ const MENU: { key: PageKey; label: string; icon: IconName }[] = [
   { key: 'items', label: '품목 관리', icon: 'items' },
   { key: 'suppliers', label: '거래처', icon: 'truck' },
   { key: 'menus', label: '메뉴·레시피', icon: 'coffee' },
+  { key: 'events', label: '매장 일정', icon: 'calendar' },
   { key: 'sales', label: '판매 업로드', icon: 'upload' },
   { key: 'performance', label: '예측 성능', icon: 'chart' },
   { key: 'settings', label: '매장 설정', icon: 'settings' },
@@ -40,6 +42,7 @@ export function DashboardLayout({ user, store, initialPage = 'home', onStoreChan
   onLogout: () => void;
 }) {
   const [page, setPage] = useState<PageKey>(initialPage);
+  const [eventFocus, setEventFocus] = useState<number[]>([]); // 초안 경고에서 넘어온 일정 id (#142)
   // 대기 중인 초안 개수 (메뉴 배지). 화면 바뀌거나 초안 승인/반려하면 다시 확인함
   const drafts = useAsync(() => draftsApi.list(), [page]);
   const pendingCount = drafts.data?.filter((draft) => draft.status === 'pending').length ?? 0;
@@ -56,7 +59,7 @@ export function DashboardLayout({ user, store, initialPage = 'home', onStoreChan
         </div>
         <nav aria-label="주요 메뉴">
           {MENU.map((item) => (
-            <button key={item.key} className={`nav-item ${page === item.key ? 'active' : ''}`} onClick={() => setPage(item.key)}>
+            <button key={item.key} className={`nav-item ${page === item.key ? 'active' : ''}`} onClick={() => { setEventFocus([]); setPage(item.key); }}>
               <Icon name={item.icon} />
               <span>{item.label}</span>
               {item.key === 'drafts' && pendingCount > 0 && <em>{pendingCount}</em>}
@@ -88,12 +91,13 @@ export function DashboardLayout({ user, store, initialPage = 'home', onStoreChan
         </header>
 
         {page === 'home' && <HomePage user={user} onNavigate={setPage} />}
-        {page === 'drafts' && <DraftsPage onChanged={drafts.reload} />}
+        {page === 'drafts' && <DraftsPage onChanged={drafts.reload} onOpenEvents={(ids) => { setEventFocus(ids); setPage('events'); }} />}
         {page === 'orders' && <OrdersPage onOpenDrafts={() => setPage('drafts')} />}
         {page === 'inventory' && <InventoryPage onOpenItems={() => setPage('items')} />}
         {page === 'items' && <ItemsPage onOpenSuppliers={() => setPage('suppliers')} />}
         {page === 'suppliers' && <SuppliersPage />}
         {page === 'menus' && <MenusPage />}
+        {page === 'events' && <StoreEventsPage focusIds={eventFocus} onOpenMenus={() => setPage('menus')} />}
         {page === 'sales' && <SalesUploadPage />}
         {page === 'performance' && <ModelPerformancePage />}
         {page === 'settings' && <StoreSettingsPage onStoreChange={onStoreChange} onRegisterStore={onRegisterStore} />}

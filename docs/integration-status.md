@@ -23,7 +23,7 @@
 
 ## 요약
 
-- **연결됨: 38개 항목** (#73, #173 미리보기 +1, #174 메뉴 이름 연결·별칭 +2). 로그인·매장·홈·발주 초안·발주 내역·재고·품목·판매 업로드·메뉴 화면이 실제 API를 호출한다
+- **연결됨: 39개 항목** (#73, #173 미리보기 +1, #174 메뉴 이름 연결·별칭 +2, #142 매장 일정 +1). 로그인·매장·홈·발주 초안·발주 내역·재고·품목·판매 업로드·메뉴·매장 일정 화면이 실제 API를 호출한다
 - EC2는 `docker-compose.ec2.yml`이 `VITE_USE_MOCK=false`로 빌드한다. 로컬 `docker-compose.yml`은 기본값(mock)
 - 남은 항목: 로그인 상태 유지·비밀번호 찾기, 주소 검색, 매장 선택, 페이지네이션(모양만) / 날씨, 입고 메모, CSV 양식(프론트에서 생성)(mock) / 수량 수정 이력, 재고 변동 이력
 - #65에서 서버가 바뀜: 예측 기반 초안 생성(`POST /order-drafts/generate`), 계산 근거(`forecast_qty`·`current_stock`·`incoming_qty`·`safety_stock`), `predict_reason` → `explanation`, 승인 시 거래처별 발주 분리. **🔧 표시 항목은 프론트 수정이 필요하다**
@@ -84,7 +84,7 @@
 | 메뉴·레시피 (카페) | 메뉴별 POS 메뉴 이름(별칭) 목록·삭제                           | `GET /menu-aliases/?menu_id=`, `DELETE /menu-aliases/{id}`                               | ✅ 있음 (#174): `[{id, alias, menu_id, menu_name, created_at}]`, 다른 매장 별칭 삭제 404. 판매 중지된 메뉴의 별칭은 목록에 남지만 업로드 매칭엔 안 쓰임. 화면: 메뉴 상세 아래 별칭 칩 + 삭제 | 연결됨                               |
 | AI 예측 (서버 내부) | 메뉴별 예측 판매량 적재(AI 배치) · 조회 | `POST /forecasts/bulk` (`X-Internal-Token`), `GET /forecasts?from=&to=&menu_id=&model_name=` | ✅ 있음 (#58): 적재는 AI 배치 전용(서버 `INTERNAL_API_TOKEN`, 없으면 503). `menu_id`는 서버 `menus.id`, 같은 메뉴·날짜·모델 버전은 덮어쓰기. 조회는 활성 모델 버전만, `menu_name` 포함. `model_name`으로 모델 하나만 조회, 초안은 `DRAFT_MODEL_NAME` 모델 예측 사용 (#117) | 화면 없음 |
 | 예측 성능 | 모델 비교 카드(WAPE·MAE), 백테스트 그래프 | `GET /model-versions?name=` (등록은 `POST /forecasts/bulk`의 `model_version.metrics`) | ✅ 있음 (#107): metrics 형식 정의(전부 선택, `backtest_sample` 최대 60개). 화면 #108(#128): `is_active` 모델 비교 표·기준선 대비 개선율·백테스트 그래프·데이터셋 탭 | 연결됨 |
-| 매장 일정 | 단체 주문·행사·휴무 입력, 목록, 삭제 + 초안 반영 근거 표시 | `POST /store-events`, `GET /store-events?from=&to=`, `DELETE /store-events/{id}` | ✅ 있음 (#141): 유형 `GROUP_ORDER`(category, quantity) / `EVENT`(category, multiplier) / `CLOSED`(값 없음), 틀리면 422, 판매 중인 메뉴가 없는 분류 400. 초안 품목 `explanation.factors`에 `event:*` 요인(`event_type`, `event_date`, `category`, `menu_qty`, `effect`). generate 응답 `warnings`: 휴무일과 겹친 일정 `EVENT_ON_CLOSED_DAY`, 반영 안 된 일정 `EVENT_NOT_APPLIED`(`reason`: `NO_FORECAST` / `NO_MENU` / `OUT_OF_PERIOD`) | 화면 없음 (#142) |
+| 매장 일정 | 단체 주문·행사·휴무 입력, 목록, 삭제 + 초안 반영 근거 표시 | `POST /store-events`, `GET /store-events?from=&to=`, `DELETE /store-events/{id}` | ✅ 있음 (#141): 유형 `GROUP_ORDER`(category, quantity) / `EVENT`(category, multiplier) / `CLOSED`(값 없음), 틀리면 422, 판매 중인 메뉴가 없는 분류 400. 초안 품목 `explanation.factors`에 `event:*` 요인(`event_type`, `event_date`, `category`, `menu_qty`, `effect`). generate 응답 `warnings`: 휴무일과 겹친 일정 `EVENT_ON_CLOSED_DAY`, 반영 안 된 일정 `EVENT_NOT_APPLIED`(`reason`: `NO_FORECAST` / `NO_MENU` / `OUT_OF_PERIOD`). 화면 #142: 매장 일정 화면(목록·유형별 등록·삭제, 지난 날짜 선택 불가, 같은 날·유형·분류 중복 확인), 초안 품목에 "예측 N + 단체 주문 M 반영" 근거, generate `warnings` message 표시 + 일정 화면 연결 | 연결됨 |
 ## 이슈가 없는 항목
 
 이슈를 만들지, 화면에서 뺄지 정해야 하는 항목이다.
