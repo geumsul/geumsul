@@ -118,6 +118,33 @@ export type SalesUploadResult = {
   failures: SalesUploadFailure[];
   /** 한 줄이라도 틀려서 파일 전체가 저장 안 됨 (서버 CSV 업로드는 전부 성공 아니면 전부 실패) */
   rejected?: boolean;
+  /** 못 찾은 메뉴 이름 (#174). 이력 목록에는 없음 → [] */
+  unmatched: UnmatchedMenu[];
+};
+
+/** 업로드에서 못 찾은 POS 메뉴 이름 (#174) */
+export type UnmatchedMenu = {
+  name: string;
+  rows: number[]; // 그 이름이 나온 줄 번호
+  quantity: number; // 판매수량 합
+};
+
+/** POS 메뉴 이름 → 내 메뉴 연결 (#174). 업로드 때 메뉴명이 정확히 같지 않으면 이 별칭으로 찾음 */
+export type MenuAlias = {
+  id: number;
+  alias: string;
+  menuId: number;
+  menuName: string;
+  createdAt: string;
+};
+
+/** 미매칭 이름 추천 (#174). method: ai = Gemini, similarity = 글자 유사도. 저장은 사장님이 확인해야 함 */
+export type MenuSuggestion = {
+  name: string;
+  menuId: number | null;
+  menuName: string | null;
+  reason: string;
+  method: 'ai' | 'similarity';
 };
 
 /** 업로드에 쓸 열 이름 (#173). 비어 있으면 서버가 기존 열 이름으로 자동으로 찾음 */

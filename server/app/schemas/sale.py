@@ -64,9 +64,17 @@ class SalesUploadPreview(BaseModel):
     suggested: SalesUploadSuggestedColumns
 
 
+class UnmatchedMenu(BaseModel):
+    """업로드에서 못 찾은 메뉴 이름 (#174). POST /menu-aliases/suggest 로 추천받아 연결한다."""
+    name: str           # 파일에 적힌 메뉴 이름 그대로
+    rows: List[int]     # 그 이름이 나온 줄 번호들 (최대 100개)
+    quantity: Quantity  # 그 이름의 판매수량 합
+
+
 class SaleUploadResult(SalesUploadHistory):
     """POST /sales/upload 응답 = 업로드 이력 + 상세."""
     message: str
     created: int                       # 새로 저장된 (메뉴, 날짜) 건수
     updated: int                       # 기존 기록을 덮어쓴 (메뉴, 날짜) 건수
     failures: List[SaleUploadFailure]  # 잘못된 줄 상세 (최대 100개)
+    unmatched: List[UnmatchedMenu] = []  # 못 찾은 메뉴 이름 목록 (#174, 없으면 [])
