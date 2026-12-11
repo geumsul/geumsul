@@ -109,6 +109,23 @@ def test_generate_calculates_suggested_quantity(client):
     assert factors["rounding"] == 220  # 780 → 1000
 
 
+def test_generate_after_sales_shortage_uses_zero_stock(client):
+    """판매 업로드로 재고가 0으로 맞춰진 뒤(#185)에도 초안 계산이 정상"""
+    headers = owner_with_store(client)
+    store_id = store_id_of(client, headers)
+    bean, americano = setup_bean(client, headers, stock=100)
+    csv_text = "sale_date,menu_name,quantity\n2026-11-01,아메리카노,10\n"  # 원두 180g > 재고 100g
+    res = client.post("/api/v1/sales/upload", files={"file": ("s.csv", csv_text.encode(), "text/csv")}, headers=headers)
+    assert res.status_code == 200 and res.json()["saved"] is True
+    mv = model_version()
+    add_forecasts(store_id, americano, mv, {0: 10, 1: 20, 2: 30})
+
+    item = generate(client, headers)["draft"]["items"][0]
+    # 수요 1080 + 안전재고 200 − 재고 0 = 1280 → 1kg 봉지 2개
+    assert item["current_stock"] == 0
+    assert item["suggested_quantity"] == 2000
+
+
 def test_incoming_orders_reduce_shortage(client):
     headers = owner_with_store(client)
     store_id = store_id_of(client, headers)
