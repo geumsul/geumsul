@@ -17,7 +17,7 @@ import './ModelPerformancePage.css';
 
 const BASELINE = 'menu_demand_naive_lag7'; // 기준선 (지난주 같은 요일)
 const PREVIOUS = 'menu_demand'; // 이전 모델 (Prophet)
-const TARGET = 'menu_demand_lgbm_global'; // 비교 모델 (LightGBM 글로벌)
+const TARGET = 'menu_demand_lgbm_global'; // 서비스 모델 (LightGBM 글로벌). 서버 설정 DRAFT_MODEL_NAME 기본값과 같음 (초안 생성에 쓰는 모델)
 
 const MODEL_LABELS: Record<string, string> = { [BASELINE]: '기준선 (지난주 같은 요일)', [PREVIOUS]: 'Prophet (이전 모델)', [TARGET]: 'LightGBM 글로벌' };
 const ALGORITHM_LABELS: Record<string, string> = { naive: '단순 규칙', prophet: 'Prophet', lightgbm: 'LightGBM' };
@@ -83,7 +83,7 @@ function ModelTable({ models, dataset }: { models: ModelVersion[]; dataset: stri
   return (
     <section className="perf-card">
       <div className="perf-card-heading">
-        <div><h2>모델 비교</h2><p>지금 사용 중인 모델만 보여줘요.</p></div>
+        <div><h2>모델 비교</h2><p>서비스 모델과 비교용 모델의 검증 결과예요.</p></div>
       </div>
       <div className="perf-guide">
         <p><b>정확도</b> 1 − WAPE예요. <em>높을수록 좋아요.</em></p>
@@ -103,7 +103,7 @@ function ModelTable({ models, dataset }: { models: ModelVersion[]; dataset: stri
                   <strong>{modelLabel(model)}</strong>
                   {model.name === BASELINE && <span className="perf-role">기준선</span>}
                   {model.name === PREVIOUS && <span className="perf-role">이전 모델</span>}
-                  {model.name === TARGET && <span className="perf-role target">비교 모델</span>}
+                  {model.name === TARGET && <span className="perf-role target">서비스 모델</span>}
                 </div>
                 <small className="perf-model-meta">{model.name} · v{model.version}</small>
               </td>
@@ -163,7 +163,13 @@ function BacktestChart({ points, baseline }: { points: BacktestPoint[]; baseline
 
   const point = hover === null ? null : points[hover];
   const pointBase = point ? baseValue(point.ds) : undefined;
-  const tipX = hover === null ? 0 : Math.min(Math.max(x(hover) - 70, left), width - right - 140);
+  // 그날 오차 = 예측 − 실제 (+면 많이 예측). %는 실제 대비, 실제가 0이면 % 생략
+  const error = point ? point.pred - point.actual : 0;
+  const errorText = point
+    ? `오차 ${error > 0 ? '+' : ''}${error.toLocaleString(undefined, { maximumFractionDigits: 1 })}개${point.actual !== 0 ? ` (${error > 0 ? '+' : ''}${((error / point.actual) * 100).toFixed(1)}%)` : ''}`
+    : '';
+  const tipWidth = 180;
+  const tipX = hover === null ? 0 : Math.min(Math.max(x(hover) - tipWidth / 2, left), width - right - tipWidth);
   return (
     <svg className="perf-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`날짜별 실제 판매량과 예측 판매량${baseLine ? '·기준선' : ''} 선 그래프 (${points.length}일)`}>
       {ticks.map((value) => <g key={value}><line x1={left} x2={width - right} y1={y(value)} y2={y(value)} stroke="#e9edf2" strokeDasharray="3 4" /><text x={left - 10} y={y(value) + 4} textAnchor="end">{value.toLocaleString()}</text></g>)}
@@ -176,11 +182,12 @@ function BacktestChart({ points, baseline }: { points: BacktestPoint[]; baseline
         <circle cx={x(hover)} cy={y(point.actual)} r="4.5" fill="white" stroke="#5b6b82" strokeWidth="2.5" />
         <circle cx={x(hover)} cy={y(point.pred)} r="4.5" fill="white" stroke="#2873da" strokeWidth="2.5" />
         {isNumber(pointBase) && <circle cx={x(hover)} cy={y(pointBase)} r="4" fill="white" stroke="#a7b1be" strokeWidth="2" />}
-        <rect x={tipX} y={top + 2} width="140" height={isNumber(pointBase) ? 79 : 62} rx="7" fill="#1d2b40" />
+        <rect x={tipX} y={top + 2} width={tipWidth} height={isNumber(pointBase) ? 96 : 79} rx="7" fill="#1d2b40" />
         <text className="tip-title" x={tipX + 12} y={top + 21}>{dot(point.ds)}</text>
         <text className="tip" x={tipX + 12} y={top + 39}>실제 {point.actual.toLocaleString()}</text>
         <text className="tip pred" x={tipX + 12} y={top + 56}>예측 {point.pred.toLocaleString()}</text>
-        {isNumber(pointBase) && <text className="tip base" x={tipX + 12} y={top + 73}>기준선 {pointBase.toLocaleString()}</text>}
+        <text className="tip" x={tipX + 12} y={top + 73}>{errorText}</text>
+        {isNumber(pointBase) && <text className="tip base" x={tipX + 12} y={top + 90}>기준선 {pointBase.toLocaleString()}</text>}
       </g>}
       <rect x={left} y={top} width={width - left - right} height={height - top - bottom} fill="transparent" onPointerMove={move} onPointerLeave={() => setHover(null)} />
     </svg>
@@ -199,6 +206,16 @@ function BacktestCard({ models, defaultId }: { models: ModelVersion[]; defaultId
     ? new Map(backtestOf(baselineModel).map((point) => [point.ds, point.pred]))
     : undefined;
   const hasBaseline = !!baseline && points.some((point) => baseline.has(point.ds));
+  // 범례 옆 요약: 비교표와 같은 metrics 값 그대로 (새로 계산하지 않음). 기준선 정확도는 값이 있을 때만
+  const chosenAccuracy = chosen ? accuracyOf(wapeOf(chosen)) : null;
+  const baselineInfo = models.find((model) => model.name === BASELINE);
+  const baselineAccuracy = baselineInfo && baselineInfo.id !== chosen?.id ? accuracyOf(wapeOf(baselineInfo)) : null;
+  const summary = chosen ? [
+    chosenAccuracy !== null && `정확도 ${Math.round(chosenAccuracy * 100)}%`,
+    isNumber(wapeOf(chosen)) && `WAPE ${fixed(wapeOf(chosen), 3)}`,
+    isNumber(chosen.metrics?.mae) && `MAE ${fixed(chosen.metrics?.mae, 2)}`,
+    baselineAccuracy !== null && `기준선 정확도 ${Math.round(baselineAccuracy * 100)}%`,
+  ].filter(Boolean).join(' · ') : '';
 
   return (
     <section className="perf-card">
@@ -215,6 +232,7 @@ function BacktestCard({ models, defaultId }: { models: ModelVersion[]; defaultId
           <span><i className="actual" />실제 판매량</span>
           <span><i className="pred" />예측</span>
           {hasBaseline && <span><i className="base" />{MODEL_LABELS[BASELINE]}</span>}
+          {summary && <span className="perf-legend-summary">{summary}</span>}
           <small>{dot(points[0].ds)} ~ {dot(points[points.length - 1].ds)} · {points.length}일</small>
         </div>
         <div className="perf-chart-wrap"><BacktestChart key={chosen.id} points={points} baseline={hasBaseline ? baseline : undefined} /></div>
