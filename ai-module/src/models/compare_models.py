@@ -26,7 +26,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from src.ingestion.cafe_sales import load_kaggle_coffee_sales, load_maven_coffee_shop, to_daily
+from src.ingestion.cafe_sales import load_french_bakery, load_kaggle_coffee_sales, load_maven_coffee_shop, to_daily
 from src.models.evaluation import backtest_cutoffs, score, split_by_cutoff
 from src.features.external import add_external_features
 from src.models.global_lgbm import FEATURE_SETS, fit_predict, make_features
@@ -36,6 +36,7 @@ logging.getLogger("cmdstanpy").disabled = True
 DATASETS = {
     "maven": ("data/external/maven_coffee_shop", load_maven_coffee_shop),
     "vending": ("data/external/kaggle_coffee_sales", load_kaggle_coffee_sales),
+    "french_bakery": ("data/external/french_bakery", load_french_bakery),  # 실제 매장 1곳, 21개월
 }
 MIN_HISTORY_DAYS = 90  # 이보다 짧은 매장은 제외 (예: 자판기 index_2 는 41일)
 

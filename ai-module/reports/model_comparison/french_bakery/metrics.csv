@@ -1,0 +1,6 @@
+model,wape,mae,rmse
+lgbm_calendar,0.298,3.73,9.688
+lgbm_calendar+month_edge,0.302,3.77,9.701
+lgbm_calendar+lag,0.348,4.352,11.704
+naive_lag7,0.389,4.857,12.477
+prophet_per_series,1.066,13.327,37.273

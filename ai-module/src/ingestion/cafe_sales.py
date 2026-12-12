@@ -77,6 +77,43 @@ def load_maven_coffee_shop(data_dir: str) -> pd.DataFrame:
     })[STANDARD_COLUMNS]
 
 
+REGULAR_DAY_SHARE = 0.8   # 프랑스 베이커리: 영업일의 80% 이상 팔린 상품만 (정규 상품)
+MIN_UNIT_PRICE = 0.5      # 0.5€ 미만은 상품이 아닌 부가 항목으로 보고 제외 (예: COUPE 0.15€)
+
+
+def load_french_bakery(data_dir: str) -> pd.DataFrame:
+    """Kaggle "French Bakery Daily Sales" (matthieugimbert/french-bakery-daily-sales, 실제 매장 1곳, 2021-01 ~ 2022-09).
+
+    파일: Bakery sales.csv (한 행 = 영수증의 상품 한 줄). 라이선스: Data files © Original Authors → 데이터는 커밋하지 않는다.
+    - 상품이 149개라 하루 1~2개 팔리는 상품이 많다 → 영업일의 80% 이상 팔린 "정규 상품"만 쓴다
+    - 0.5€ 미만 항목(COUPE 0.15€ 등)은 상품이 아닌 부가 항목으로 보고 제외
+    - 반품(음수 수량)은 그대로 더해서 판매량에서 빠지게 한다 (아티제 정리 규칙과 같음)
+    - 분류가 따로 없어서 category = menu_name = 상품 이름 (예측 단위 = 상품)
+    """
+    path = Path(data_dir) / "Bakery sales.csv"
+    if not path.exists():
+        raise FileNotFoundError(f"Bakery sales.csv 가 없습니다: {data_dir}")
+    raw = pd.read_csv(path, encoding="utf-8-sig")
+    raw["article"] = raw["article"].str.strip()
+    raw["price"] = raw["unit_price"].str.replace("€", "").str.replace(",", ".").str.strip().astype(float)
+
+    open_days = raw["date"].nunique()
+    stats = raw.groupby("article").agg(days=("date", "nunique"), price=("price", "median"))
+    regular = stats[(stats["days"] / open_days >= REGULAR_DAY_SHARE) & (stats["price"] >= MIN_UNIT_PRICE)].index
+    raw = raw[raw["article"].isin(regular)]
+
+    sold_at = pd.to_datetime(raw["date"] + " " + raw["time"])
+    return pd.DataFrame({
+        "store_id": 1,
+        "category": raw["article"],
+        "menu_name": raw["article"],
+        "sold_at": sold_at,
+        "sale_date": sold_at.dt.date,
+        "quantity": raw["Quantity"].round().astype(int),
+        "amount": (raw["Quantity"] * raw["price"]).astype(float),
+    })[STANDARD_COLUMNS]
+
+
 def to_daily(transactions: pd.DataFrame, level: str = "menu_name") -> pd.DataFrame:
     """거래 데이터 → 매장 x level(메뉴 또는 분류) x 날짜 일 판매량. 매장 영업 기간 안에서 판매 없는 날은 0."""
     keys = ["store_id", level, "sale_date"]
