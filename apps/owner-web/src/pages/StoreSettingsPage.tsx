@@ -38,9 +38,7 @@ function StoreForm({ store, onSaved }: { store: Store; onSaved: (store: Store) =
       <label className="onboarding-field" htmlFor="settings-address">
         <span>매장 위치 <em>필수</em></span>
         <div className="address-input">
-          <input id="settings-address" value={address} readOnly required />
-          {/* TODO: 주소 검색 붙이기 (react-daum-postcode) */}
-          <button type="button" onClick={() => { setAddress('서울특별시 마포구 양화로 45'); setSaved(false); }}>주소 검색</button>
+          <input id="settings-address" value={address} onChange={(event) => setAddress(event.target.value)} placeholder="예: 서울특별시 마포구 양화로 45" required />
         </div>
       </label>
       {error && <p className="form-error"><Icon name="alert" size={16} />{error}</p>}

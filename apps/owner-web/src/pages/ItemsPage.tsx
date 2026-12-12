@@ -181,8 +181,7 @@ export function ItemsPage({ onOpenSuppliers }: { onOpenSuppliers?: () => void })
                 </table>
                 {filtered.length === 0 && <EmptyState icon="search" title="검색 결과가 없어요" description="다른 검색어로 다시 찾아보세요." />}
               </div>
-              {/* TODO: 페이지네이션 모양만 있음 */}
-              <div className="item-list-footer"><span>전체 {list.length}개 중 {filtered.length}개 표시</span><div><button disabled><Icon name="chevron" size={15} /></button><button className="current">1</button><button disabled><Icon name="chevron" size={15} /></button></div></div>
+              <div className="item-list-footer"><span>전체 {list.length}개 중 {filtered.length}개 표시</span></div>
             </>;
           }}
         </AsyncView>
