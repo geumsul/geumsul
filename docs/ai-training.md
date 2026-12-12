@@ -192,6 +192,7 @@ python -m src.eda.run_eda                                  # EDA
 python -m src.models.compare_models                        # 모델 비교 (Maven)
 python -m src.models.compare_models --dataset vending      # 모델 비교 (자판기)
 python -m src.models.stage_comparison                      # 단계별 개선 비교표·그래프 (#138)
+python -m src.models.upload_baseline_metrics               # 기준선 지표만 서버 등록 (#181, INTERNAL_API_TOKEN 필요)
 python src/simulation/artisee_like_sales.py                # 데모용 가상 데이터
 python -m src.models.predict_demo                          # 데모 매장 예측 CSV
 ```
