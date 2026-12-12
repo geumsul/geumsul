@@ -199,7 +199,6 @@ function DraftDetailView({ draftId, generated, onBack, onChanged, onOpenEvents }
           const total = amounts.length ? amounts.reduce((sum, amount) => sum + amount, 0) : null;
           const changedCount = current.items.filter((item) => finalOf(item.id, item.final) !== item.recommended).length;
           // 거래처 미지정 품목은 발주를 보낼 곳이 없음 → 대기 중이면 승인 전에 지정하게 함
-          // TODO(#65): 서버가 거래처별로 발주를 나누면 미지정 품목 제외 규칙 맞추기. 지금은 서버가 미지정도 발주 1건에 넣음
           const unassigned = current.items.filter((item) => !item.supplier);
           const blocked = editable && unassigned.length > 0;
           // 추천이 바뀌어 사장님 수정값이 초기화된 품목 (#85)
