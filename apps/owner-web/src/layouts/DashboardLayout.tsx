@@ -66,18 +66,11 @@ export function DashboardLayout({ user, store, initialPage = 'home', onStoreChan
             </button>
           ))}
         </nav>
-        {/* TODO: 고객센터 번호 예시임 */}
-        <div className="sidebar-help">
-          <div className="help-icon">?</div>
-          <strong>도움이 필요하신가요?</strong>
-          <p>평일 09:00–18:00</p>
-          <button>고객센터 02-1234-5678</button>
-        </div>
       </aside>
 
       <main className="main-area">
         <header className="topbar">
-          {/* TODO: 매장 선택은 모양만 있음. 알림은 개수 배지만 (목록 화면은 아직 없음) */}
+          {/* 사장님 1명 = 매장 1개라 선택 없이 현재 매장 이름만 표시. TODO: 알림은 개수 배지만 (목록 화면은 아직 없음) */}
           <div className="store-selector">
             <span className="store-avatar">{store.name.slice(0, 1)}</span>
             <div><small>현재 매장</small><strong>{store.name}</strong></div>
