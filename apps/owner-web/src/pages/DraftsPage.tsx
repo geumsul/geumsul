@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react';
 import { draftsApi, modelVersionsApi, suppliersApi } from '../api';
-import type { DraftDetail, DraftGenerateResult, DraftItem, DraftModel, DraftStatus, Supplier } from '../types';
+import type { ColdStartBasis, ColdStartMethod, DraftDetail, DraftGenerateResult, DraftGenerateWarning, DraftItem, DraftModel, DraftStatus, Supplier } from '../types';
 import { useAsync } from '../hooks/useAsync';
 import { formatDate, formatDayOfMonth, formatRelative, formatWeekday, formatWon, localDateString } from '../utils/format';
 
@@ -14,6 +14,7 @@ import { PageHeading } from '../components/PageHeading';
 import { SupplierModal } from '../components/SupplierModal';
 import { DRAFT_STATUS_LABEL, DraftStatusBadge, StatusBadge } from '../components/StatusBadge';
 import { AsyncView, EmptyState } from '../components/StateView';
+import { EVENT_TYPE_LABEL } from './StoreEventsPage';
 
 const NEW_SUPPLIER = 'new';
 
@@ -35,7 +36,43 @@ function SupplierPicker({ item, suppliers, disabled, onPick, onAddNew }: { item:
 
 /** 발주 초안 상세. 행 누르면 AI 근거 펼쳐짐, '대기'일 때만 수정 가능 */
 /** 방금 만들거나 갱신한 초안이면 위에 결과 안내 (#93) */
-function GeneratedNotice({ result, onClose }: { result: DraftGenerateResult; onClose: () => void }) {
+/** 초안 생성 경고 (#141): 휴무일에 단체 주문·행사가 같이 있을 때 등. 서버 message 그대로 + 일정 화면 연결 */
+function GenerateWarnings({ warnings, onOpenEvents }: { warnings: DraftGenerateWarning[]; onOpenEvents?: (ids: number[]) => void }) {
+  if (!warnings.length) return null;
+  return (
+    <ul className="draft-generate-warnings" role="alert">{warnings.map((warning) => (
+      <li key={`${warning.code}-${warning.eventDate}`}><Icon name="alert" size={16} /><span>{warning.message}</span>
+        {onOpenEvents && warning.eventIds.length > 0 && <button type="button" onClick={() => onOpenEvents(warning.eventIds)}>일정 확인</button>}</li>
+    ))}</ul>
+  );
+}
+
+/** 콜드스타트 기준 (#171): 칩 이름, 설명 문구, 계산 근거 한 줄 */
+const COLD_START_CHIP: Record<ColdStartMethod, string> = { OWN_AVERAGE: '최근 평균', CATEGORY_AVERAGE: '분류 평균' };
+const COLD_START_TEXT: Record<ColdStartMethod, string> = {
+  OWN_AVERAGE: '판매 기록이 짧아 이 메뉴의 최근 평균으로 계산',
+  CATEGORY_AVERAGE: '새 메뉴라 같은 분류 평균으로 계산',
+};
+function coldStartDetail(basis: ColdStartBasis) {
+  const daily = `하루 ${basis.dailyQty.toLocaleString(undefined, { maximumFractionDigits: 1 })}개`;
+  return basis.method === 'OWN_AVERAGE'
+    ? `판매 기록 ${basis.historyDays}일 · 최근 평균 ${daily}`
+    : `${basis.category ? `'${basis.category}' 분류 ` : ''}메뉴 ${basis.menuCount}개 평균 ${daily}`;
+}
+
+/** 추천 근거 한 줄 (#142): "예측 3,580 g + 단체 주문 720 g 반영" (휴무는 −) */
+function basisText(item: DraftItem) {
+  const basis = item.basis;
+  if (!basis?.events.length) return '';
+  const amount = (value: number) => `${Math.abs(value).toLocaleString()} ${item.unit}`;
+  const parts = basis.events.map((event, index) => {
+    const sign = event.effect < 0 ? '− ' : basis.forecast !== null || index > 0 ? '+ ' : '';
+    return `${sign}${EVENT_TYPE_LABEL[event.type]} ${amount(event.effect)}`;
+  });
+  return `${basis.forecast !== null ? `예측 ${amount(basis.forecast)} ` : ''}${parts.join(' ')} 반영`;
+}
+
+function GeneratedNotice({ result, onClose, onOpenEvents }: { result: DraftGenerateResult; onClose: () => void; onOpenEvents?: (ids: number[]) => void }) {
   return (
     <div className="draft-generated-notice" role="status">
       <Icon name="sparkle" size={19} />
@@ -44,6 +81,7 @@ function GeneratedNotice({ result, onClose }: { result: DraftGenerateResult; onC
         {/* 서버 message는 제목이랑 겹쳐서 여기선 안 씀 (초안이 안 만들어졌을 때만 목록에 그대로 보여줌) */}
         {result.resetCount > 0 && <p>이번 갱신에서 추천이 바뀌어 고친 수량을 초기화한 품목이 {result.resetCount}개 있어요. 아래 표시된 품목을 확인해주세요.</p>}
         {result.skippedMenus.length > 0 && <p className="skipped-menus">예측이 없어 계산에서 빠진 메뉴: {result.skippedMenus.join(', ')}</p>}
+        <GenerateWarnings warnings={result.warnings} onOpenEvents={onOpenEvents} />
       </div>
       <button type="button" onClick={onClose} aria-label="안내 닫기"><Icon name="close" size={15} /></button>
     </div>
@@ -51,7 +89,7 @@ function GeneratedNotice({ result, onClose }: { result: DraftGenerateResult; onC
 }
 
 /** 예측 모델 화면 이름 (#122). 모르는 모델은 서버 이름 그대로 */
-const DRAFT_MODEL_LABELS: Record<string, string> = { menu_demand_lgbm_global: '글로벌 LightGBM', menu_demand: 'Prophet (기준선)' };
+const DRAFT_MODEL_LABELS: Record<string, string> = { menu_demand_lgbm_global: '글로벌 LightGBM', menu_demand: 'Prophet (이전 모델)' };
 
 /**
  * 초안에 쓴 예측 모델 + 평균 오차(WAPE) (#122, 예전 "예측 신뢰도 %" 자리)
@@ -71,7 +109,7 @@ function DraftModelInfo({ model }: { model: DraftModel | null | undefined }) {
   );
 }
 
-function DraftDetailView({ draftId, generated, onBack, onChanged }: { draftId: number; generated?: DraftGenerateResult | null; onBack: () => void; onChanged: () => void }) {
+function DraftDetailView({ draftId, generated, onBack, onChanged, onOpenEvents }: { draftId: number; generated?: DraftGenerateResult | null; onBack: () => void; onChanged: () => void; onOpenEvents?: (ids: number[]) => void }) {
   const [generatedNotice, setGeneratedNotice] = useState(generated ?? null);
   const draft = useAsync(() => draftsApi.get(draftId), [draftId]);
   // 거래처 미지정 품목에 바로 지정할 때 쓰는 거래처 목록
@@ -161,7 +199,6 @@ function DraftDetailView({ draftId, generated, onBack, onChanged }: { draftId: n
           const total = amounts.length ? amounts.reduce((sum, amount) => sum + amount, 0) : null;
           const changedCount = current.items.filter((item) => finalOf(item.id, item.final) !== item.recommended).length;
           // 거래처 미지정 품목은 발주를 보낼 곳이 없음 → 대기 중이면 승인 전에 지정하게 함
-          // TODO(#65): 서버가 거래처별로 발주를 나누면 미지정 품목 제외 규칙 맞추기. 지금은 서버가 미지정도 발주 1건에 넣음
           const unassigned = current.items.filter((item) => !item.supplier);
           const blocked = editable && unassigned.length > 0;
           // 추천이 바뀌어 사장님 수정값이 초기화된 품목 (#85)
@@ -173,7 +210,7 @@ function DraftDetailView({ draftId, generated, onBack, onChanged }: { draftId: n
               <div><h1>{formatDate(dateOf(current))} 발주 초안</h1><p>{current.targetDate ? `${formatWeekday(current.targetDate)} 입고 예정 · ` : ''}AI가 {formatRelative(current.createdAt)}에 생성했어요.</p></div>
               <DraftStatusBadge status={current.status} />
             </div>
-            {generatedNotice && <GeneratedNotice result={generatedNotice} onClose={() => setGeneratedNotice(null)} />}
+            {generatedNotice && <GeneratedNotice result={generatedNotice} onClose={() => setGeneratedNotice(null)} onOpenEvents={onOpenEvents} />}
             <div className="draft-ai-notice"><span><Icon name="sparkle" size={20} /></span><div><strong>예상 수요를 분석한 발주 초안이에요</strong><p>판매 추세·요일과 현재 재고를 함께 분석했습니다. 최종 수량을 확인하고 승인해주세요.</p></div><DraftModelInfo model={current.model} /></div>
             {resetItems.length > 0 && (
               <div className="draft-reset-notice" role="status">
@@ -201,7 +238,11 @@ function DraftDetailView({ draftId, generated, onBack, onChanged }: { draftId: n
                     return (
                       <Fragment key={item.id}>
                         <tr className={`draft-item-row ${expanded ? 'expanded' : ''} ${!item.supplier ? 'unassigned-row' : ''} ${reset ? 'reset-row' : ''}`} onClick={() => setExpandedId(expanded ? null : item.id)}>
-                          <td><div className="inventory-name"><span>{item.name.slice(0, 1)}</span><div><strong>{item.name}</strong><small>{item.detail}</small></div></div></td>
+                          <td><div className="inventory-name"><span>{item.name.slice(0, 1)}</span><div><strong>{item.name}</strong><small>{item.detail}</small>
+                            {/* 매장 일정이 반영된 품목 (#142) */}
+                            {item.basis?.events.map((event) => <em key={`${event.type}-${event.eventDate}-${event.label}`} className={`event-basis-chip event-type-${event.type}`}>{EVENT_TYPE_LABEL[event.type]} {event.effect < 0 ? '−' : '+'}{Math.abs(event.effect).toLocaleString()} {item.unit}</em>)}
+                            {/* 콜드스타트로 계산한 메뉴가 들어간 품목 (#171), 방식별로 칩 1개 */}
+                            {[...new Set(item.coldStart?.map((basis) => basis.method))].map((method) => <em key={method} className={`event-basis-chip cold-start-chip cold-start-${method}`} title={COLD_START_TEXT[method]}>{COLD_START_CHIP[method]}</em>)}</div></div></td>
                           <td className="right">{qty(item.stock, item.unit)}</td>
                           <td className="right"><strong>{qty(item.demand, item.unit)}</strong></td>
                           <td className="right recommended-qty"><Icon name="sparkle" size={14} /> {item.recommended.toLocaleString()} {item.unit}</td>
@@ -230,6 +271,14 @@ function DraftDetailView({ draftId, generated, onBack, onChanged }: { draftId: n
                         {expanded && <tr className="prediction-row"><td colSpan={8}>
                           <div className="prediction-panel">
                             <div className="prediction-panel-title"><span><Icon name="sparkle" size={17} /></span><div><strong>AI 예측 근거</strong>{item.demand !== null && <p>{item.name}의 예측 수요는 <b>{item.demand} {item.unit}</b>이에요.</p>}</div></div>
+                            {!!item.basis?.events.length && <div className="event-basis">
+                              <p className="event-basis-formula"><Icon name="calendar" size={15} />{basisText(item)}</p>
+                              <ul>{item.basis.events.map((event) => <li key={`${event.type}-${event.eventDate}-${event.label}`}>{event.label}</li>)}</ul>
+                            </div>}
+                            {!!item.coldStart?.length && <div className="event-basis cold-start-basis">
+                              <p className="event-basis-formula"><Icon name="alert" size={15} />판매 기록이 짧은 메뉴는 AI 예측 대신 최근 판매 평균으로 계산했어요</p>
+                              <ul>{item.coldStart.map((basis) => <li key={basis.menuId}><b>{basis.menuName}</b>: {COLD_START_TEXT[basis.method]} ({coldStartDetail(basis)})</li>)}</ul>
+                            </div>}
                             {item.reason && <p className="prediction-empty">{item.reason}</p>}
                             {item.factors.length === 0 ? !item.reason && <p className="prediction-empty">이 품목은 표시할 근거가 없어요.</p> : (
                               <div className="factor-list">{item.factors.map((factor) => (
@@ -273,7 +322,8 @@ const FILTERS = ['all', 'pending', 'approved', 'rejected', 'expired'] as const;
 type Filter = (typeof FILTERS)[number];
 
 /** 발주 초안 목록. 카드 누르면 상세로 바뀜 */
-export function DraftsPage({ onChanged }: { onChanged?: () => void }) {
+/** onOpenEvents: 초안 생성 경고에서 "일정 확인" 누르면 매장 일정 화면으로 (#142) */
+export function DraftsPage({ onChanged, onOpenEvents }: { onChanged?: () => void; onOpenEvents?: (ids: number[]) => void }) {
   // 만료된 초안은 목록에서 뺌
   const drafts = useAsync(() => draftsApi.list(), []); // 만료 초안도 보여줌 (#79/#130)
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -282,7 +332,7 @@ export function DraftsPage({ onChanged }: { onChanged?: () => void }) {
   const [confirming, setConfirming] = useState(false); // 대기 초안이 있을 때 갱신 확인 창
   const [generating, setGenerating] = useState(false);
   const [generated, setGenerated] = useState<DraftGenerateResult | null>(null); // 상세로 넘겨서 결과 안내
-  const [generateNotice, setGenerateNotice] = useState<{ tone: 'info' | 'error'; text: string } | null>(null); // 목록에 띄우는 안내
+  const [generateNotice, setGenerateNotice] = useState<{ tone: 'info' | 'error'; text: string; warnings?: DraftGenerateWarning[] } | null>(null); // 목록에 띄우는 안내
 
   const hasPending = (drafts.data ?? []).some((draft) => draft.status === 'pending');
 
@@ -299,7 +349,7 @@ export function DraftsPage({ onChanged }: { onChanged?: () => void }) {
         setSelectedId(result.draftId); // 만든(갱신한) 초안 상세로 이동
       } else {
         // 부족한 재료가 없어서 만들 초안이 없음 → 서버 메시지 그대로
-        setGenerateNotice({ tone: 'info', text: result.message + (result.skippedMenus.length ? ` (예측이 없어 빠진 메뉴: ${result.skippedMenus.join(', ')})` : '') });
+        setGenerateNotice({ tone: 'info', text: result.message + (result.skippedMenus.length ? ` (예측이 없어 빠진 메뉴: ${result.skippedMenus.join(', ')})` : ''), warnings: result.warnings });
       }
     } catch (reason) {
       setGenerateNotice({ tone: 'error', text: reason instanceof Error ? reason.message : '초안을 만들지 못했어요.' });
@@ -309,7 +359,7 @@ export function DraftsPage({ onChanged }: { onChanged?: () => void }) {
   };
 
   if (selectedId !== null) {
-    return <DraftDetailView key={selectedId} draftId={selectedId} generated={generated}
+    return <DraftDetailView key={selectedId} draftId={selectedId} generated={generated} onOpenEvents={onOpenEvents}
       onBack={() => { setSelectedId(null); setGenerated(null); }} onChanged={() => { drafts.reload(); onChanged?.(); }} />;
   }
 
@@ -328,6 +378,7 @@ export function DraftsPage({ onChanged }: { onChanged?: () => void }) {
           <button type="button" onClick={() => setGenerateNotice(null)} aria-label="안내 닫기"><Icon name="close" size={15} /></button>
         </div>
       )}
+      {generateNotice?.warnings && <GenerateWarnings warnings={generateNotice.warnings} onOpenEvents={onOpenEvents} />}
       {confirming && (
         <div className="inventory-modal-layer" role="presentation">
           <button type="button" className="inventory-modal-backdrop" aria-label="닫기" onClick={() => setConfirming(false)} />

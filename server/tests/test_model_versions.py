@@ -135,3 +135,87 @@ def test_list_empty(client):
 
 def test_list_requires_login(client):
     assert client.get("/api/v1/model-versions/").status_code == 401
+
+
+# ---------- 지표만 등록: POST /model-versions/ (#180) ----------
+
+BASELINE = {"name": "menu_demand_naive_lag7", "version": "2026.12.12", "algorithm": "naive"}
+
+
+def register(client, headers=INTERNAL, **overrides):
+    return client.post("/api/v1/model-versions/", json={**BASELINE, **overrides}, headers=headers)
+
+
+def test_register_new_version(client):
+    res = register(client, metrics=FULL_METRICS, trained_at="2026-12-12T01:00:00Z")
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert (body["name"], body["version"], body["algorithm"]) == ("menu_demand_naive_lag7", "2026.12.12", "naive")
+    assert body["metrics"] == FULL_METRICS
+    assert body["is_active"] is True
+    assert body["trained_at"].startswith("2026-12-12T01:00:00")
+
+    headers = auth_headers(client)
+    rows = client.get("/api/v1/model-versions/", params={"name": "menu_demand_naive_lag7"}, headers=headers).json()
+    assert [r["id"] for r in rows] == [body["id"]]
+
+
+def test_register_same_version_overwrites(client):
+    first = register(client, metrics={"wape": 0.3}).json()
+    second = register(client, algorithm="naive_lag7", metrics={"wape": 0.25, "mae": 2.0})
+    assert second.status_code == 200, second.text
+    assert second.json()["id"] == first["id"]
+    assert second.json()["algorithm"] == "naive_lag7"
+    assert second.json()["metrics"] == {"wape": 0.25, "mae": 2.0}
+
+    headers = auth_headers(client)
+    assert len(client.get("/api/v1/model-versions/", headers=headers).json()) == 1
+
+
+def test_register_activate_turns_off_previous_and_keeps_other_names(client):
+    headers, store_id, menu_id = setup_store(client)
+    bulk(client, store_id, menu_id, name="menu_demand_lgbm_global", algorithm="lightgbm")
+    register(client, version="2026.12.11")
+    register(client, version="2026.12.12")
+    register(client, version="2026.12.13", activate=False)
+
+    rows = client.get("/api/v1/model-versions/", headers=headers).json()
+    active = {(r["name"], r["version"]): r["is_active"] for r in rows}
+    assert active == {
+        ("menu_demand_lgbm_global", "2026.12.01"): True,   # 다른 name 은 그대로
+        ("menu_demand_naive_lag7", "2026.12.11"): False,
+        ("menu_demand_naive_lag7", "2026.12.12"): True,
+        ("menu_demand_naive_lag7", "2026.12.13"): False,   # activate=false 는 켜지 않음
+    }
+
+
+def test_register_does_not_create_forecasts(client):
+    from app.models.forecast import Forecast
+    from tests.conftest import TestingSession
+
+    headers, _, menu_id = setup_store(client)
+    assert register(client, metrics=FULL_METRICS).status_code == 200
+
+    with TestingSession() as db:
+        assert db.query(Forecast).count() == 0
+    res = client.get("/api/v1/forecasts/", params={"model_name": "menu_demand_naive_lag7"}, headers=headers)
+    assert res.status_code == 200
+    assert res.json() == []
+
+
+def test_register_requires_internal_token(client):
+    assert register(client, headers={}).status_code == 401
+    assert register(client, headers={"X-Internal-Token": "wrong"}).status_code == 401
+    # 사장님 로그인 토큰으로도 등록할 수 없음
+    assert register(client, headers=auth_headers(client)).status_code == 401
+
+
+def test_register_503_when_server_has_no_token(client, monkeypatch):
+    monkeypatch.setattr(settings, "INTERNAL_API_TOKEN", "")
+    assert register(client).status_code == 503
+
+
+def test_register_validates_metrics(client):
+    res = register(client, metrics={"backtest_sample": sample(61)})
+    assert res.status_code == 422
+    assert "최대 60개" in res.text

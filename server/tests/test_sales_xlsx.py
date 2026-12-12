@@ -183,7 +183,8 @@ def test_csv_upload_unchanged_with_blank_column_fields(client):
     assert res.status_code == 200, res.text
     body = res.json()
     assert set(body) == {"id", "file_name", "uploaded_at", "saved", "total", "success", "failed",
-                         "message", "created", "updated", "failures"}
+                         "message", "created", "updated", "failures", "unmatched",  # unmatched 는 #174에서 추가
+                         "warnings"}  # warnings 는 #185에서 추가
     assert body["saved"] is True and body["created"] == 1
     assert stock(client, headers) == {"원두": 946, "우유": 2000}
 

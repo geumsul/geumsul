@@ -68,6 +68,7 @@ const NUMERIC_KEYS = new Set([
   'packSize', 'unitPrice', 'totalAmount', 'actualQuantity', 'minOrderQuantity',
   'previousAdjustedQuantity', 'adjustedBaseQuantity', 'forecastQty', 'currentStock',
   'orderCount', 'pendingCount', // 발주 이번 달 집계 (#124)
+  'multiplier', 'menuQty', 'effect', // 매장 일정·초안 일정 요인 (#142)
 ]);
 
 function fromServer(value: unknown): unknown {

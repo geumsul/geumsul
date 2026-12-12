@@ -2,7 +2,8 @@ import type { BacktestPoint, ModelVersion } from '../types';
 
 /**
  * mock 예측 성능 (#108). 서버 GET /model-versions 형식 (#109) 그대로, 최신순
- * - Prophet 기준선은 기간 값이 없음 → 화면에서 "-" 확인용
+ * - 기준선(지난주 같은 요일, #182): 지표만 등록 (#180). 학습 단계가 없어 학습 기간 없음
+ * - Prophet(이전 모델)은 기간 값이 없음 → 화면에서 "-" 확인용
  * - id 0 은 옛 LightGBM 버전 (is_active false) → 화면 카드에 안 나와야 함
  */
 
@@ -18,6 +19,23 @@ function backtest(errors: number[]): BacktestPoint[] {
 }
 
 const versions: ModelVersion[] = [
+  {
+    id: 3,
+    name: 'menu_demand_naive_lag7',
+    version: '2026.12.12',
+    algorithm: 'naive',
+    metrics: {
+      dataset: 'maven',
+      wape: 0.264,
+      mae: 16.6,
+      rmse: 27.9,
+      testPeriod: { from: '2023-06-03', to: '2023-06-30' },
+      backtestSample: backtest([0.14, -0.1, 0.18, -0.16, 0.08, 0.2, -0.13]),
+    },
+    isActive: true,
+    trainedAt: '2026-12-12T01:00:00Z',
+    createdAt: '2026-12-12T01:05:00Z',
+  },
   {
     id: 2,
     name: 'menu_demand_lgbm_global',

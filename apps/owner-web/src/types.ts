@@ -1,7 +1,6 @@
 /**
  * 화면이랑 API가 같이 쓰는 데이터 타입
  * 필드 이름은 camelCase로 씀. 백엔드는 snake_case로 줄 거라 api/client.ts에서 자동으로 바꿔줌
- * TODO: 백엔드 API 명세 나오면 필드 이름 맞추기
  */
 
 /* ---------- 계정 · 매장 ---------- */
@@ -118,6 +117,45 @@ export type SalesUploadResult = {
   failures: SalesUploadFailure[];
   /** 한 줄이라도 틀려서 파일 전체가 저장 안 됨 (서버 CSV 업로드는 전부 성공 아니면 전부 실패) */
   rejected?: boolean;
+  /** 못 찾은 메뉴 이름 (#174). 이력 목록에는 없음 → [] */
+  unmatched: UnmatchedMenu[];
+  /** 재고 기록이 판매량보다 적었던 재료 (#185). 판매는 저장됐고 그 재료 재고는 0으로 맞춤. 이력 목록에는 없음 → [] */
+  warnings: StockShortageWarning[];
+};
+
+/** 판매 차감 때 기록상 재고가 모자랐던 재료 (#185, 서버 warnings) */
+export type StockShortageWarning = {
+  productId: number;
+  productName: string;
+  unit: string; // 화면 단위 (g, ml, 개 ...)
+  recordedStock: number; // 차감 전 기록상 재고
+  required: number; // 이번 판매로 필요한 양
+  shortage: number; // 모자란 양
+};
+
+/** 업로드에서 못 찾은 POS 메뉴 이름 (#174) */
+export type UnmatchedMenu = {
+  name: string;
+  rows: number[]; // 그 이름이 나온 줄 번호
+  quantity: number; // 판매수량 합
+};
+
+/** POS 메뉴 이름 → 내 메뉴 연결 (#174). 업로드 때 메뉴명이 정확히 같지 않으면 이 별칭으로 찾음 */
+export type MenuAlias = {
+  id: number;
+  alias: string;
+  menuId: number;
+  menuName: string;
+  createdAt: string;
+};
+
+/** 미매칭 이름 추천 (#174). method: ai = Gemini, similarity = 글자 유사도. 저장은 사장님이 확인해야 함 */
+export type MenuSuggestion = {
+  name: string;
+  menuId: number | null;
+  menuName: string | null;
+  reason: string;
+  method: 'ai' | 'similarity';
 };
 
 /** 업로드에 쓸 열 이름 (#173). 비어 있으면 서버가 기존 열 이름으로 자동으로 찾음 */
@@ -154,6 +192,37 @@ export type DraftSummary = {
   model?: DraftModel | null;
 };
 
+/** 일정이 초안 품목에 준 영향 (#141 explanation.factors 의 event:* 요인) */
+export type DraftEventFactor = {
+  type: StoreEventType;
+  label: string; // 서버 문구 그대로 (예: "12/10 단체 주문 40개 (커피) 중 +40개 반영")
+  effect: number; // 늘거나(+) 준(−) 재료량 (품목 단위)
+  menuQty: number | null; // 늘거나 준 메뉴 개수
+  eventDate: string | null;
+  category: string | null; // 휴무는 null
+};
+
+/** 추천 근거: 예측 재료량(menu:* effect 합) + 일정 요인 */
+export type DraftBasis = { forecast: number | null; events: DraftEventFactor[] };
+
+/**
+ * 콜드스타트 기준 (#171, 서버 explanation.cold_start_basis): 판매 기록이 14일 미만인 메뉴를 무엇으로 계산했는지
+ * - OWN_AVERAGE: 이 메뉴의 최근 판매 평균 / CATEGORY_AVERAGE: 판매가 없는 신메뉴라 같은 분류 다른 메뉴들의 평균
+ */
+export type ColdStartMethod = 'OWN_AVERAGE' | 'CATEGORY_AVERAGE';
+export type ColdStartBasis = {
+  menuId: number;
+  menuName: string;
+  method: ColdStartMethod;
+  category: string | null;
+  historyDays: number; // 이 메뉴 판매 기록 날짜 수
+  periodFrom: string; // 평균 기간 (YYYY-MM-DD)
+  periodTo: string;
+  salesDays: number; // 나눈 판매일 수
+  menuCount: number; // 평균에 쓴 메뉴 수 (자기 평균은 1)
+  dailyQty: number; // 메뉴 하루 수요
+};
+
 /** 발주 초안 예측 모델 (서버 model_name / model_version / algorithm) */
 export type DraftModel = { name: string; version: string | null; algorithm: string | null };
 
@@ -185,6 +254,12 @@ export type DraftItem = {
    */
   adjustmentReset?: boolean;
   previousAdjusted?: number | null; // 서버 previous_adjusted_quantity
+  /**
+   * 추천 수량 근거 (#142): 원래 AI 예측 재료량 + 매장 일정(단체 주문·행사·휴무)으로 늘거나 준 재료량
+   * 서버 explanation.factors 의 menu:* (예측) 과 event:* (일정, #141) 를 나눠 담음. 둘 다 없으면 undefined
+   */
+  basis?: DraftBasis;
+  coldStart?: ColdStartBasis[]; // 콜드스타트 기준 (#171). 없으면 undefined
 };
 
 export type DraftDetail = DraftSummary & { items: DraftItem[] };
@@ -196,6 +271,37 @@ export type DraftGenerateResult = {
   draftId: number | null; // 만들어지거나 갱신된 초안. 부족한 재료가 없고 오늘 초안도 없으면 null
   skippedMenus: string[]; // 예측이 없어 계산에서 빠진 메뉴 이름
   resetCount: number; // 추천이 바뀌어 사장님 수정값을 초기화한 품목 수 (#78)
+  warnings: DraftGenerateWarning[]; // 휴무일에 단체 주문·행사가 같이 있을 때 등 (#141). 없으면 []
+};
+
+/** 초안 생성 경고 (#141). message는 그대로 보여주고 eventIds로 일정 화면 연결 */
+export type DraftGenerateWarning = { code: string; eventDate: string | null; eventIds: number[]; message: string };
+
+/* ---------- 매장 일정 (#141/#142) ---------- */
+
+/** 단체 주문 / 행사 / 휴무 (서버 값 그대로) */
+export type StoreEventType = 'GROUP_ORDER' | 'EVENT' | 'CLOSED';
+
+/** 매장 일정. 유형에 따라 쓰는 칸이 다름: 단체 주문 = 분류+수량, 행사 = 분류+배율, 휴무 = 날짜만 */
+export type StoreEvent = {
+  id: number;
+  eventDate: string; // YYYY-MM-DD
+  eventType: StoreEventType;
+  category: string | null; // 메뉴 분류 (menus.category). 휴무는 null
+  quantity: number | null; // 단체 주문 메뉴 개수
+  multiplier: number | null; // 행사 배율 (1.5 = 평소의 1.5배)
+  memo: string | null;
+  createdAt: string;
+};
+
+/** 일정 등록 입력. 유형에 안 쓰는 칸은 안 보냄 (휴무에 category 등 보내면 서버 422) */
+export type StoreEventInput = {
+  eventDate: string;
+  eventType: StoreEventType;
+  category?: string;
+  quantity?: number;
+  multiplier?: number;
+  memo?: string;
 };
 
 /* ---------- 발주 · 입고 ---------- */
@@ -277,7 +383,7 @@ export type ModelMetrics = {
 /** GET /model-versions 한 줄 (최신순 배열) */
 export type ModelVersion = {
   id: number;
-  name: string; // menu_demand = Prophet 기준선, menu_demand_lgbm_global = LightGBM
+  name: string; // menu_demand_naive_lag7 = 기준선(지난주 같은 요일), menu_demand = Prophet(이전 모델), menu_demand_lgbm_global = LightGBM
   version: string;
   algorithm: string;
   metrics: ModelMetrics | null;

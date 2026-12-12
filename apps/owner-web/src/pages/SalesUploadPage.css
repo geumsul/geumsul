@@ -31,3 +31,38 @@
   .sales-upload-page .column-picker-fields { grid-template-columns: 1fr; }
   .sales-upload-page .column-picker-actions { flex-direction: column; align-items: stretch; }
 }
+
+/* 못 찾은 메뉴 이름 연결 (#174) */
+.sales-upload-page .unmatched-box { margin-bottom: 16px; border: 1px solid #cfe0f7; border-radius: 8px; overflow: hidden; }
+.sales-upload-page .unmatched-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 16px; background: #f3f8ff; }
+.sales-upload-page .unmatched-title > div { display: flex; align-items: center; gap: 7px; color: #2c6fcf; }
+.sales-upload-page .unmatched-title strong { color: #3e4b5e; font-size: 14px; }
+.sales-upload-page .unmatched-title span { padding: 1px 8px; border-radius: 999px; background: #dde9fb; color: #2c6fcf; font-size: 12px; font-weight: 700; }
+.sales-upload-page .unmatched-title p { color: #6b7686; font-size: 12px; }
+.sales-upload-page .unmatched-table { width: 100%; table-layout: auto; border-collapse: collapse; }
+.sales-upload-page .unmatched-table th { height: 34px; padding: 0 14px; background: white; color: #7d8999; font-size: 12px; text-align: left; }
+.sales-upload-page .unmatched-table td { padding: 10px 14px; border-top: 1px solid #eef1f5; color: #4d5b6e; font-size: 13px; vertical-align: middle; }
+.sales-upload-page .unmatched-table .right { text-align: right; }
+.sales-upload-page .unmatched-table td strong { display: block; color: #243145; }
+.sales-upload-page .unmatched-table td small { display: block; margin-top: 3px; color: #8993a1; font-size: 12px; }
+.sales-upload-page .unmatched-table select { width: 100%; min-width: 180px; height: 36px; padding: 0 10px; border: 1px solid #d7dde5; border-radius: 7px; color: #243145; background: white; font-size: 13px; }
+.sales-upload-page .method-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; }
+.sales-upload-page .method-badge.ai { color: #6b3fc7; background: #f0e9ff; }
+.sales-upload-page .method-badge.similarity { color: #2f7d5b; background: #e4f4ec; }
+.sales-upload-page .changed-note { margin-left: 6px; color: #b0731c; font-size: 11px; font-style: normal; font-weight: 700; }
+.sales-upload-page .unmatched-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 12px 16px; border-top: 1px solid #eef1f5; background: #fbfcfe; }
+.sales-upload-page .unmatched-actions small { color: #8993a1; font-size: 12px; }
+.sales-upload-page .unmatched-actions .form-error { margin: 0 auto 0 0; }
+.sales-upload-page .unmatched-actions .add-item-button:disabled { opacity: .5; cursor: not-allowed; }
+/* 재고 기록 부족 경고 (#185): 노란 박스 + 재고 화면 바로가기 */
+.sales-upload-page .stock-warning-box { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin: 16px 0 0; padding: 14px 16px; border: 1px solid #f3d98b; border-radius: 10px; background: #fff8e1; }
+.sales-upload-page .stock-warning-box ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.sales-upload-page .stock-warning-box li { display: flex; gap: 8px; color: #8a5a00; }
+.sales-upload-page .stock-warning-box li svg { flex: none; margin-top: 2px; }
+.sales-upload-page .stock-warning-box strong { display: block; font-size: 14px; }
+.sales-upload-page .stock-warning-box small { display: block; margin-top: 2px; color: #9a7420; font-size: 12px; }
+.sales-upload-page .stock-warning-box button { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 34px; padding: 0 12px; border: 1px solid #e8c766; border-radius: 8px; background: white; color: #8a5a00; font-size: 13px; font-weight: 700; cursor: pointer; }
+@media (max-width: 760px) {
+  .sales-upload-page .unmatched-title, .sales-upload-page .unmatched-actions { flex-direction: column; align-items: stretch; }
+  .sales-upload-page .stock-warning-box { flex-direction: column; }
+}

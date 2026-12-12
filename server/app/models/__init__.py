@@ -10,6 +10,7 @@ from app.models.store import Store
 from app.models.supplier import Supplier
 from app.models.product import Product
 from app.models.menu import Menu, MenuRecipe
+from app.models.menu_alias import MenuAlias
 from app.models.inventory import Inventory, InventoryLog
 from app.models.sale import Sale
 from app.models.sales_upload import SalesUpload
@@ -28,6 +29,7 @@ __all__ = [
     "Product",
     "Menu",
     "MenuRecipe",
+    "MenuAlias",
     "Inventory",
     "InventoryLog",
     "Sale",

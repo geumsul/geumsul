@@ -78,9 +78,7 @@ export function OnboardingPage({ onComplete }: { onComplete: (store: Store) => v
         <label className="onboarding-field" htmlFor="store-address">
           <span>매장 위치 <em>필수</em></span>
           <div className="address-input">
-            <input id="store-address" value={address} onChange={(event) => setAddress(event.target.value)} placeholder="주소 검색을 눌러주세요" required />
-            {/* TODO: 가짜 주소 검색임. 카카오 우편번호 붙이기 */}
-            <button type="button" onClick={() => setAddress('서울특별시 마포구 월드컵북로 21')}>주소 검색</button>
+            <input id="store-address" value={address} onChange={(event) => setAddress(event.target.value)} placeholder="예: 서울특별시 마포구 월드컵북로 21" required />
           </div>
           {address && <div className="address-selected"><Icon name="check" size={15} /> 주소가 입력되었습니다.</div>}
         </label>

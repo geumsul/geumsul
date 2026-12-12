@@ -1,6 +1,7 @@
 import type { DraftDetail, DraftFactor, DraftGenerateResult, DraftItem, DraftStatus, DraftSummary } from '../types';
 import { at, day, isTomorrowWeekend, isWarmSeason, tomorrowWeekday } from './time';
 import { itemsMock } from './items';
+import { storeEventsMock } from './storeEvents';
 
 /**
  * 내일 요일에 맞는 근거 문구 (주말인데 평일 문구 나오면 이상하니까)
@@ -26,11 +27,26 @@ const todayItems: DraftItem[] = [
   { id: 6, productId: 14, name: '크루아상', detail: '1박스 = 20개', stock: 12, demand: 18, recommended: 20, final: 20, unit: '개', supplier: '브레드팩토리', price: 1400, factors: [dayFactor(22, '오전 디저트'), { label: '유통기한 고려', value: -12, detail: '당일 소진해야 해서 넉넉히 잡지 않았어요' }] },
 ];
 
+/**
+ * 매장 일정 근거 (#142, 서버 #141 explanation 의 menu:* / event:* 와 같은 모양)
+ * 원두: 예측 3,580g + 내일 단체 주문 음료 40잔(18g) = 720g, 치즈케이크: 예측 6조각 + 행사 1.5배 3조각
+ */
+const shortDay = (offset: number) => `${Number(day(offset).slice(5, 7))}/${Number(day(offset).slice(8, 10))}`;
+todayItems[0].basis = { forecast: 3580, events: [{ type: 'GROUP_ORDER', label: `${shortDay(1)} 단체 주문 40개 (음료) 중 +40개 반영`, effect: 720, menuQty: 40, eventDate: day(1), category: '음료' }] };
+todayItems[4].basis = { forecast: 6, events: [{ type: 'EVENT', label: `${shortDay(5)} 행사 1.5배 (디저트) +3개 반영`, effect: 3, menuQty: 3, eventDate: day(5), category: '디저트' }] };
+
+/**
+ * 콜드스타트 기준 (#171, 서버 #143 explanation.cold_start_basis 와 같은 모양)
+ * 바닐라 시럽: 판매 5일 된 바닐라라떼 = 자기 평균 / 크루아상: 판매 없는 신메뉴 = '베이커리' 분류 2개 평균
+ */
+todayItems[3].coldStart = [{ menuId: 3, menuName: '바닐라라떼', method: 'OWN_AVERAGE', category: '커피', historyDays: 5, periodFrom: day(-5), periodTo: day(-1), salesDays: 5, menuCount: 1, dailyQty: 32 }];
+todayItems[5].coldStart = [{ menuId: 9, menuName: '버터 크루아상', method: 'CATEGORY_AVERAGE', category: '베이커리', historyDays: 0, periodFrom: day(-14), periodTo: day(-1), salesDays: 14, menuCount: 2, dailyQty: 9 }];
+
 /** 지난 초안은 오늘 품목 중 일부로 만듦 */
 const pastItems = (count: number, scale: number): DraftItem[] =>
   todayItems.slice(0, count).map((item) => {
     const qty = Math.max(1, Math.round((item.recommended * scale) / 10) * 10);
-    return { ...item, recommended: qty, final: qty };
+    return { ...item, recommended: qty, final: qty, basis: undefined, coldStart: undefined };
   });
 
 /** 초안에 쓴 예측 모델 (#119). 예전 초안(1·2번)은 모델 정보 없음 → "-" */
@@ -82,7 +98,7 @@ export const draftsMock = {
    * 오늘 대기 초안이 있으면 갱신: 우유 추천이 1,000ml 늘어남 → 사장님이 고쳐둔 값이면 초기화 (#78)
    */
   generate: (empty: boolean): DraftGenerateResult => {
-    if (empty) return { message: '부족한 재료가 없어 새로 만들 초안이 없습니다.', created: false, draftId: null, skippedMenus: [], resetCount: 0 };
+    if (empty) return { message: '부족한 재료가 없어 새로 만들 초안이 없습니다.', created: false, draftId: null, skippedMenus: [], resetCount: 0, warnings: [] };
     // 서버처럼 이전 날짜의 대기 초안은 만료 (#79/#130)
     drafts.forEach((draft) => { if (draft.status === 'pending' && draft.createdAt.slice(0, 10) < day(0)) draft.status = 'expired'; });
     const today = drafts.find((draft) => draft.status === 'pending' && draft.createdAt.slice(0, 10) === day(0));
@@ -97,14 +113,14 @@ export const draftsMock = {
       });
       today.createdAt = nowAt();
       today.model = LGBM; // 다시 만들면 모델 정보가 채워짐
-      return { message: '오늘 대기 중인 초안을 새 예측으로 갱신했습니다.', created: false, draftId: today.id, skippedMenus: SKIPPED_MENUS, resetCount };
+      return { message: '오늘 대기 중인 초안을 새 예측으로 갱신했습니다.', created: false, draftId: today.id, skippedMenus: SKIPPED_MENUS, resetCount, warnings: storeEventsMock.warnings() };
     }
     const draft: DraftDetail = {
       id: Math.max(0, ...drafts.map((entry) => entry.id)) + 1, targetDate: day(1), createdAt: nowAt(), status: 'pending',
       items: todayItems.map((item) => ({ ...item, final: item.recommended, adjustmentReset: false, previousAdjusted: null })), itemCount: 0, amount: 0, model: LGBM,
     };
     drafts.unshift(draft);
-    return { message: '새 발주 초안을 만들었습니다.', created: true, draftId: draft.id, skippedMenus: SKIPPED_MENUS, resetCount: 0 };
+    return { message: '새 발주 초안을 만들었습니다.', created: true, draftId: draft.id, skippedMenus: SKIPPED_MENUS, resetCount: 0, warnings: storeEventsMock.warnings() };
   },
   list: () => drafts.map((draft) => toSummary(withTotals(draft))),
   get: (id: number) => withTotals(findDraft(id)),

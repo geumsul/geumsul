@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react';
-import { salesApi } from '../api';
-import type { SalesUploadColumns, SalesUploadPreview, SalesUploadResult } from '../types';
+import { useEffect, useRef, useState } from 'react';
+import { menuAliasesApi, menusApi, salesApi } from '../api';
+import type { Menu, MenuSuggestion, SalesUploadColumns, SalesUploadPreview, SalesUploadResult, StockShortageWarning, UnmatchedMenu } from '../types';
 import { useAsync } from '../hooks/useAsync';
 import { formatDateTime } from '../utils/format';
 import { Icon } from '../components/Icon';
@@ -97,8 +97,109 @@ function downloadTemplate() {
   URL.revokeObjectURL(url);
 }
 
-/** 업로드 결과 카드 */
-function UploadResult({ result }: { result: SalesUploadResult }) {
+const METHOD_LABEL: Record<MenuSuggestion['method'], string> = { ai: 'AI 추천', similarity: '비슷한 이름' };
+const rowsText = (rows: number[]) => (rows.length > 3 ? `${rows.slice(0, 3).join(', ')}행 외 ${rows.length - 3}줄` : `${rows.join(', ')}행`);
+
+/**
+ * 못 찾은 메뉴 이름 연결 (#174)
+ * 추천(AI/비슷한 이름)을 기본값으로 보여주고, 사장님이 확인하거나 다른 메뉴를 골라야 저장됨 (자동 저장 X)
+ * 저장하면 같은 파일을 같은 열로 다시 올림 (서버는 한 줄이라도 틀리면 전체 저장 안 해서, 파일째 다시 처리)
+ */
+function UnmatchedPanel({ unmatched, onSaved }: { unmatched: UnmatchedMenu[]; onSaved: () => Promise<void> }) {
+  const [menus, setMenus] = useState<Menu[]>([]);
+  const [suggestions, setSuggestions] = useState<Record<string, MenuSuggestion>>({});
+  const [choices, setChoices] = useState<Record<string, number | ''>>({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    Promise.all([menusApi.list(), menuAliasesApi.suggest(unmatched.map((entry) => entry.name))])
+      .then(([menuList, list]) => {
+        if (!alive) return;
+        setMenus(menuList);
+        setSuggestions(Object.fromEntries(list.map((entry) => [entry.name, entry])));
+        setChoices(Object.fromEntries(list.map((entry) => [entry.name, entry.menuId ?? ''])));
+      })
+      .catch((reason) => alive && setError(reason instanceof Error ? reason.message : '추천을 불러오지 못했어요. 메뉴를 직접 골라주세요.'))
+      .finally(() => alive && setLoading(false));
+    return () => { alive = false; };
+  }, [unmatched]);
+
+  const chosen = unmatched.filter((entry) => choices[entry.name] !== '' && choices[entry.name] !== undefined);
+
+  const save = async () => {
+    setSaving(true);
+    setError('');
+    try {
+      await menuAliasesApi.save(chosen.map((entry) => ({ alias: entry.name, menuId: Number(choices[entry.name]) })));
+      await onSaved();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '저장하지 못했어요.');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="unmatched-box">
+      <div className="unmatched-title">
+        <div><Icon name="coffee" size={17} /><strong>메뉴 이름 연결</strong><span>{unmatched.length}개</span></div>
+        <p>POS 메뉴 이름이 내 메뉴와 달라요. 어느 메뉴인지 확인하면 다음부터 자동으로 연결돼요.</p>
+      </div>
+      <table className="unmatched-table">
+        <thead><tr><th>POS 메뉴 이름</th><th className="right">판매수량</th><th>연결할 메뉴</th><th>추천 이유</th></tr></thead>
+        <tbody>{unmatched.map((entry) => {
+          const suggestion = suggestions[entry.name];
+          return (
+            <tr key={entry.name}>
+              <td><strong>{entry.name}</strong><small>{rowsText(entry.rows)}</small></td>
+              <td className="right">{entry.quantity.toLocaleString()}</td>
+              <td>
+                <select aria-label={`${entry.name} 연결할 메뉴`} value={choices[entry.name] ?? ''} disabled={loading || saving}
+                  onChange={(event) => setChoices({ ...choices, [entry.name]: event.target.value ? Number(event.target.value) : '' })}>
+                  <option value="">{loading ? '추천 불러오는 중...' : '연결 안 함'}</option>
+                  {menus.map((menu) => <option key={menu.id} value={menu.id}>{menu.name}{menu.category ? ` (${menu.category})` : ''}</option>)}
+                </select>
+              </td>
+              <td>
+                {suggestion && (suggestion.menuId
+                  ? <><span className={`method-badge ${suggestion.method}`}>{METHOD_LABEL[suggestion.method]}</span>{choices[entry.name] !== suggestion.menuId && <em className="changed-note">직접 고름</em>}<small>{suggestion.reason}</small></>
+                  : <small>{suggestion.reason}</small>)}
+              </td>
+            </tr>
+          );
+        })}</tbody>
+      </table>
+      <div className="unmatched-actions">
+        {error && <p className="form-error"><Icon name="alert" size={16} />{error}</p>}
+        <small>{chosen.length}개 연결 · AI 추천도 확인해야 저장돼요</small>
+        <button type="button" className="add-item-button" disabled={loading || saving || chosen.length === 0} onClick={() => void save()}>
+          <Icon name="check" size={17} /> {saving ? '저장하고 다시 올리는 중...' : '연결 저장하고 다시 올리기'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** 재고 기록 부족 경고 (#185): 판매는 저장됐고, 이 재료 재고는 0으로 맞춤 → 실사로 맞추라고 안내 */
+function StockWarnings({ warnings, onOpenInventory }: { warnings: StockShortageWarning[]; onOpenInventory?: () => void }) {
+  const amount = (value: number, unit: string) => `${value.toLocaleString()} ${unit}`;
+  return (
+    <div className="stock-warning-box" role="alert">
+      <ul>{warnings.map((warning) => (
+        <li key={warning.productId}><Icon name="alert" size={16} />
+          <span><strong>{warning.productName} 재고 기록이 실제보다 적어요. 재고 화면에서 실사로 맞춰주세요.</strong>
+            <small>기록상 재고 {amount(warning.recordedStock, warning.unit)} · 이번 판매에 필요 {amount(warning.required, warning.unit)} · 부족 {amount(warning.shortage, warning.unit)} → 재고를 0으로 맞췄어요</small></span>
+        </li>
+      ))}</ul>
+      {onOpenInventory && <button type="button" onClick={onOpenInventory}>재고 화면으로 가기 <Icon name="chevron" size={15} /></button>}
+    </div>
+  );
+}
+
+/** 업로드 결과 카드. 못 찾은 메뉴 이름이 있으면 연결 패널 (#174), 재고 기록 부족이면 경고 (#185) */
+function UploadResult({ result, onReprocess, onOpenInventory }: { result: SalesUploadResult; onReprocess?: () => Promise<void>; onOpenInventory?: () => void }) {
   return (
     <section className="upload-result-card">
       <div className="result-heading">
@@ -110,8 +211,12 @@ function UploadResult({ result }: { result: SalesUploadResult }) {
         <div><span className="summary-icon success-icon"><Icon name="check" size={20} /></span><p>저장됨<strong>{result.success} <small>건</small></strong></p></div>
         <div><span className="summary-icon failure-icon"><Icon name="alert" size={20} /></span><p>오류 행<strong>{result.failed} <small>건</small></strong></p></div>
       </div>
+      {!result.rejected && result.warnings.length > 0 && <StockWarnings warnings={result.warnings} onOpenInventory={onOpenInventory} />}
       {result.rejected && (
         <p className="upload-rejected-note"><Icon name="alert" size={16} />한 줄이라도 틀리면 파일 전체가 저장되지 않아요. 아래 행을 고친 뒤 파일을 다시 올려주세요.</p>
+      )}
+      {result.rejected && result.unmatched.length > 0 && onReprocess && (
+        <UnmatchedPanel key={result.id} unmatched={result.unmatched} onSaved={onReprocess} />
       )}
       {result.failures.length > 0 && (
         <div className="failure-box">
@@ -130,8 +235,8 @@ function UploadResult({ result }: { result: SalesUploadResult }) {
   );
 }
 
-/** 판매 데이터 업로드 */
-export function SalesUploadPage() {
+/** 판매 데이터 업로드. onOpenInventory: 재고 부족 경고의 "재고 화면으로 가기" (#185) */
+export function SalesUploadPage({ onOpenInventory }: { onOpenInventory?: () => void }) {
   const history = useAsync(() => salesApi.history(), []);
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -139,6 +244,7 @@ export function SalesUploadPage() {
   const [pending, setPending] = useState<{ file: File; preview: SalesUploadPreview; columns: SalesUploadColumns } | null>(null); // 열 고르는 중 (#173)
   const [uploading, setUploading] = useState(false);
   const [result, setResult] = useState<SalesUploadResult | null>(null);
+  const [lastSent, setLastSent] = useState<{ file: File; columns: SalesUploadColumns } | null>(null); // 다시 처리용 (#174)
   const [uploadError, setUploadError] = useState('');
 
   /** 파일 고르기 → 미리보기 (저장 안 함). 열 기본값은 서버 자동 추천 */
@@ -159,14 +265,24 @@ export function SalesUploadPage() {
     }
   };
 
+  /** 메뉴 이름 연결 저장 뒤 같은 파일·같은 열로 다시 처리 (#174). 실패하면 패널이 에러를 보여줌 */
+  const reprocess = async () => {
+    if (!lastSent) return;
+    const uploaded = await salesApi.upload(lastSent.file, lastSent.columns);
+    setResult(uploaded);
+    history.reload();
+  };
+
   /** 고른 열로 업로드 */
   const uploadPending = async () => {
     if (!pending) return;
     setUploading(true);
     setUploadError('');
     try {
-      const uploaded = await salesApi.upload(pending.file, changedColumns(pending.columns, pending.preview.suggested));
+      const sent = { file: pending.file, columns: changedColumns(pending.columns, pending.preview.suggested) };
+      const uploaded = await salesApi.upload(sent.file, sent.columns);
       setResult(uploaded);
+      setLastSent(sent);
       setPending(null);
       history.reload();
     } catch (reason) {
@@ -229,7 +345,7 @@ export function SalesUploadPage() {
         {uploadError && <p className="form-error"><Icon name="alert" size={16} />{uploadError}</p>}
       </section>
 
-      {result && <UploadResult result={result} />}
+      {result && <UploadResult result={result} onReprocess={lastSent ? reprocess : undefined} onOpenInventory={onOpenInventory} />}
 
       {/* 업로드 이력 (GET /sales/uploads) */}
       <section className="upload-history-card">

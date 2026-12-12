@@ -59,6 +59,18 @@ class ForecastService:
         return version
 
     @staticmethod
+    def register_model_version(db: Session, data: ModelVersionIn) -> ModelVersion:
+        """예측 행 없이 모델 버전·지표만 등록/갱신 (#180). 기준선처럼 forecasts 에 넣으면 안 되는 모델용."""
+        try:
+            version = ForecastService._get_or_create_model_version(db, data)
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        db.refresh(version)
+        return version
+
+    @staticmethod
     def _validate(db: Session, data: ForecastBulkIn) -> None:
         if db.get(Store, data.store_id) is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="매장을 찾을 수 없습니다.")

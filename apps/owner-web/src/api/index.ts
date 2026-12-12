@@ -8,7 +8,10 @@
  */
 import type {
   DashboardSummary, DraftDetail, DraftGenerateResult, DraftItem, DraftStatus, DraftSummary, InventoryChange, InventoryItem, Item, ItemInput,
-  Menu, MenuInput, ModelVersion, OrderDetail, OrderMonthSummary, OrderPeriod, OrderStatus, OrderSummary, SalesUploadColumns, SalesUploadPreview, SalesUploadResult, Store, StoreInput, Supplier, SupplierInput, User,
+  Menu, MenuInput, ModelVersion, OrderDetail, OrderMonthSummary, OrderPeriod, OrderStatus, OrderSummary, SalesUploadColumns, SalesUploadPreview, SalesUploadResult, Store,
+  MenuAlias, MenuSuggestion, UnmatchedMenu, StoreInput, Supplier, SupplierInput, User,
+  DraftBasis, DraftEventFactor, StoreEvent, StoreEventInput, StoreEventType, // 매장 일정 (#142)
+  ColdStartBasis, // 콜드스타트 기준 (#171)
 } from '../types';
 import { BUSINESS_TYPE } from '../constants';
 import { ApiError, USE_MOCK, mockList, mockResponse, mockScenario, request, tokenStorage } from './client';
@@ -18,10 +21,12 @@ import { suppliersMock } from '../mocks/suppliers';
 import { menusMock } from '../mocks/menus';
 import { inventoryMock } from '../mocks/inventory';
 import { salesMock, SALES_CSV_TEMPLATE } from '../mocks/sales';
+import { menuAliasesMock } from '../mocks/menuAliases';
 import { draftsMock } from '../mocks/drafts';
 import { ordersMock } from '../mocks/orders';
 import { dashboardMock } from '../mocks/dashboard';
 import { modelVersionsMock } from '../mocks/modelVersions';
+import { storeEventsMock } from '../mocks/storeEvents';
 
 export { ApiError, USE_MOCK, tokenStorage, mockScenario };
 export type { MockScenario } from './client';
@@ -372,6 +377,9 @@ type SalesUploadResponse = {
   success: number;
   failed: number;
   failures?: { row: number; content: string; reason: string; hint: string }[];
+  unmatched?: UnmatchedMenu[]; // #174, 업로드 응답에만 있음
+  // #185, 업로드 응답에만 있음. unit 은 서버 값(ml, ea ...) → upload() 에서 화면 단위로 바꿈
+  warnings?: { productId: number; productName: string; unit: string | null; recordedStock: number; required: number; shortage: number }[];
 };
 
 const toUploadResult = (result: SalesUploadResponse): SalesUploadResult => ({
@@ -383,6 +391,8 @@ const toUploadResult = (result: SalesUploadResponse): SalesUploadResult => ({
   failed: result.failed,
   failures: result.failures ?? [],
   rejected: !result.saved,
+  unmatched: result.unmatched ?? [],
+  warnings: [],
 });
 
 export const salesApi = {
@@ -411,10 +421,45 @@ export const salesApi = {
     if (columns?.dateColumn) form.append('date_column', columns.dateColumn);
     if (columns?.menuColumn) form.append('menu_column', columns.menuColumn);
     if (columns?.quantityColumn) form.append('quantity_column', columns.quantityColumn);
-    return toUploadResult(await request<SalesUploadResponse>('/sales/upload', { method: 'POST', body: form }));
+    const response = await request<SalesUploadResponse>('/sales/upload', { method: 'POST', body: form });
+    const result = toUploadResult(response);
+    if (response.warnings?.length) {
+      // 재고 부족 경고 (#185): 단위는 품목 옵션 라벨로 (못 받으면 서버 값 그대로)
+      const labels = await productLabels().catch(() => null);
+      result.warnings = response.warnings.map((warning) => ({
+        ...warning,
+        recordedStock: Number(warning.recordedStock),
+        required: Number(warning.required),
+        shortage: Number(warning.shortage),
+        unit: labels ? labels.unitLabel(warning.unit) : warning.unit ?? '',
+      }));
+    }
+    return result;
   },
   /** 메뉴 판매 CSV 양식 (판매일자,메뉴명,판매수량). 서버 #29 형식과 같음 */
   template: () => SALES_CSV_TEMPLATE,
+};
+
+/* ---------- POS 메뉴 이름(별칭) 연결 (#174) ---------- */
+
+export const menuAliasesApi = {
+  /** 별칭 목록. menuId를 주면 그 메뉴 것만 */
+  async list(menuId?: number): Promise<MenuAlias[]> {
+    if (USE_MOCK) return mockResponse(() => mockList(menuAliasesMock.list(menuId)));
+    return request<MenuAlias[]>(menuId === undefined ? '/menu-aliases/' : `/menu-aliases/?menu_id=${menuId}`);
+  },
+  /** 사장님이 확인한 (POS 이름 → 메뉴) 저장. 같은 이름(대소문자·앞뒤 공백 무시)이 있으면 고른 메뉴로 바뀜 */
+  save: (items: { alias: string; menuId: number }[]): Promise<MenuAlias[]> =>
+    USE_MOCK ? mockResponse(() => menuAliasesMock.save(items)) : request<MenuAlias[]>('/menu-aliases/', { method: 'POST', body: { items } }),
+  async remove(id: number): Promise<void> {
+    if (USE_MOCK) { await mockResponse(() => menuAliasesMock.remove(id)); return; }
+    await request(`/menu-aliases/${id}`, { method: 'DELETE' });
+  },
+  /** 미매칭 이름 추천 (저장 안 함) */
+  async suggest(names: string[]): Promise<MenuSuggestion[]> {
+    if (USE_MOCK) return mockResponse(() => menuAliasesMock.suggest(names));
+    return (await request<{ suggestions: MenuSuggestion[] }>('/menu-aliases/suggest', { method: 'POST', body: { names } })).suggestions;
+  },
 };
 
 /* ---------- 발주 초안 ---------- */
@@ -432,7 +477,7 @@ type DraftItemResponse = {
   forecastQty?: number | null;
   currentStock?: number | null;
   // 예측 근거 (#65, predict_reason 대체)
-  explanation?: { factors?: { feature: string; label: string; effect?: number | null }[]; coldStart?: boolean } | null;
+  explanation?: { factors?: DraftFactorResponse[]; coldStart?: boolean; coldStartBasis?: ColdStartBasis[] } | null;
   unitPrice?: number | null;
   packSize?: number | null;
   // 초안 재생성 때 추천값이 바뀌어 수정값이 초기화됐으면 true + 예전 수정값 (#78, #85)
@@ -444,6 +489,36 @@ type DraftResponse = {
   // 초안에 쓴 예측 모델 (#119). 여러 모델 섞임·예전 초안·더미 초안이면 null
   modelName?: string | null; modelVersion?: string | null; algorithm?: string | null;
 };
+
+/**
+ * 예측 근거 요인 하나. feature가 menu:* 면 원래 AI 예측, event:* 면 매장 일정 요인 (#141)
+ * 일정 요인에만 eventType·eventDate·category·menuQty 가 있음
+ */
+type DraftFactorResponse = {
+  feature: string; label: string; effect?: number | null;
+  eventType?: string | null; eventDate?: string | null; category?: string | null; menuQty?: number | null;
+};
+
+const EVENT_TYPES: StoreEventType[] = ['GROUP_ORDER', 'EVENT', 'CLOSED'];
+
+/** 추천 근거 (#142): menu:* effect 합 = 예측 재료량, event:* = 일정 요인. 둘 다 없으면 undefined */
+function draftBasis(explanation: DraftItemResponse['explanation']): DraftBasis | undefined {
+  const factors = explanation?.factors ?? [];
+  const menu = factors.filter((factor) => factor.feature.startsWith('menu:') && typeof factor.effect === 'number');
+  const events: DraftEventFactor[] = factors.filter((factor) => factor.feature.startsWith('event:')).map((factor) => {
+    const raw = (factor.eventType ?? factor.feature.slice('event:'.length)).toUpperCase() as StoreEventType;
+    return {
+      type: EVENT_TYPES.includes(raw) ? raw : 'EVENT',
+      label: factor.label,
+      effect: Number(factor.effect ?? 0),
+      menuQty: factor.menuQty ?? null,
+      eventDate: factor.eventDate ?? null,
+      category: factor.category ?? null,
+    };
+  });
+  if (!menu.length && !events.length) return undefined;
+  return { forecast: menu.length ? menu.reduce((sum, factor) => sum + Number(factor.effect), 0) : null, events };
+}
 
 /** 수정값 초기화 여부 (서버 adjustment_reset, #78) */
 const isReset = (line: DraftItemResponse) => !!line.adjustmentReset;
@@ -462,8 +537,10 @@ const toDraftSummary = (draft: DraftResponse): DraftSummary => ({
 
 /** 예측 근거 글: explanation.factors 의 label 을 이어 붙임 (#65). 콜드 스타트면 안내 문구 추가 */
 function explanationText(explanation: DraftItemResponse['explanation']): string | undefined {
-  const labels = (explanation?.factors ?? []).map((factor) => factor.label).filter((label) => !!label);
-  if (explanation?.coldStart) labels.push('판매 이력이 적어 추정한 값이에요');
+  // 일정 요인(event:*)은 근거 줄에 따로 보여줘서 여기선 뺌 (#142)
+  const labels = (explanation?.factors ?? []).filter((factor) => !factor.feature.startsWith('event:')).map((factor) => factor.label).filter((label) => !!label);
+  // 콜드스타트 기준(#171)이 있으면 근거 패널에 따로 보여줘서 일반 안내는 뺌
+  if (explanation?.coldStart && !explanation.coldStartBasis?.length) labels.push('판매 이력이 적어 추정한 값이에요');
   return labels.length ? labels.join(' · ') : undefined;
 }
 
@@ -488,6 +565,8 @@ async function fetchDraft(id: number): Promise<DraftDetail> {
       packSize: line.packSize ?? null,
       factors: [],
       reason: explanationText(line.explanation),
+      basis: draftBasis(line.explanation),
+      coldStart: line.explanation?.coldStartBasis?.length ? line.explanation.coldStartBasis : undefined,
       adjustmentReset: isReset(line),
       previousAdjusted: line.previousAdjustedQuantity != null ? Number(line.previousAdjustedQuantity) : null,
     };
@@ -502,6 +581,7 @@ type DraftGenerateResponse = {
   draft: DraftResponse | null;
   skippedMenus?: { menuId: number; menuName: string }[];
   resetItemIds?: number[];
+  warnings?: { code: string; eventDate?: string | null; eventIds?: number[] | null; message: string }[]; // #141
 };
 
 export const draftsApi = {
@@ -518,6 +598,7 @@ export const draftsApi = {
       draftId: result.draft?.id ?? null,
       skippedMenus: (result.skippedMenus ?? []).map((menu) => menu.menuName),
       resetCount: result.resetItemIds?.length ?? 0,
+      warnings: (result.warnings ?? []).map((warning) => ({ code: warning.code, eventDate: warning.eventDate ?? null, eventIds: warning.eventIds ?? [], message: warning.message })),
     };
   },
   list: async (): Promise<DraftSummary[]> =>
@@ -701,5 +782,37 @@ export const modelVersionsApi = {
   activeWape: async (name: string): Promise<number | null> => {
     const wape = (await modelVersionsApi.list(name)).find((model) => model.name === name && model.isActive)?.metrics?.wape;
     return typeof wape === 'number' && Number.isFinite(wape) ? wape : null;
+  },
+};
+
+/* ---------- 매장 일정 (#141/#142) ---------- */
+
+/** 일정 등록 body: 유형에 맞는 칸만 (휴무에 category·quantity·multiplier 보내면 422) */
+const eventBody = (input: StoreEventInput) => {
+  const body: Record<string, unknown> = { eventDate: input.eventDate, eventType: input.eventType };
+  if (input.eventType !== 'CLOSED') body.category = input.category;
+  if (input.eventType === 'GROUP_ORDER') body.quantity = input.quantity;
+  if (input.eventType === 'EVENT') body.multiplier = input.multiplier;
+  if (input.memo?.trim()) body.memo = input.memo.trim();
+  return body;
+};
+
+export const storeEventsApi = {
+  /** 일정 목록 (날짜순). from·to 는 YYYY-MM-DD, 없으면 그쪽 제한 없음. from > to 면 서버 400 */
+  list: async (period?: { from?: string | null; to?: string | null }): Promise<StoreEvent[]> => {
+    if (USE_MOCK) return mockResponse(() => mockList(storeEventsMock.list(period)));
+    const params = new URLSearchParams();
+    if (period?.from) params.set('from', period.from);
+    if (period?.to) params.set('to', period.to);
+    const query = params.toString();
+    return request<StoreEvent[]>(`/store-events/${query ? `?${query}` : ''}`);
+  },
+  /** 일정 등록 (201). 판매 중인 메뉴가 없는 분류면 400, 유형에 안 맞는 칸이면 422 → 서버 detail 그대로 보여줌 */
+  create: (input: StoreEventInput): Promise<StoreEvent> =>
+    USE_MOCK ? mockResponse(() => storeEventsMock.create(input)) : request<StoreEvent>('/store-events/', { method: 'POST', body: eventBody(input) }),
+  /** 일정 삭제 */
+  remove: async (id: number): Promise<void> => {
+    if (USE_MOCK) return mockResponse(() => storeEventsMock.remove(id));
+    await request(`/store-events/${id}`, { method: 'DELETE' });
   },
 };

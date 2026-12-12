@@ -112,8 +112,6 @@ export function AuthPage({ onSuccess }: { onSuccess: () => void }) {
             <span>{isSignup ? '이미 계정이 있으신가요?' : '아직 오더핏 계정이 없으신가요?'}</span>
             <button type="button" onClick={() => switchMode(isSignup ? 'login' : 'signup')}>{isSignup ? '로그인' : '회원가입'}</button>
           </div>
-          {/* TODO: 고객센터 번호 예시임 */}
-          {!isSignup && <div className="auth-help">로그인에 어려움이 있으신가요? <strong>고객센터 02-1234-5678</strong></div>}
         </div>
       </section>
     </main>
