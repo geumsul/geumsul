@@ -186,7 +186,7 @@ def _ceil_to_pack(amount: Decimal, pack_size: int) -> Decimal:
     return Decimal(math.ceil(amount / pack_size) * pack_size)
 
 
-def build_hourly_sales(today: date) -> list[tuple[date, int, str, int]]:
+def build_hourly_sales(today: date, menus: list[dict] = MENUS) -> list[tuple[date, int, str, int]]:
     """최근 14일(오늘 포함) 시간대 × 메뉴별 판매 수량 (날짜, 시, 메뉴명, 수량).
 
     하루 수량 = 평일 평균 × 요일 배수 × 변동(±15%), 그걸 시간대 비중대로 나눈다.
@@ -197,7 +197,7 @@ def build_hourly_sales(today: date) -> list[tuple[date, int, str, int]]:
     rows = []
     for offset in range(SALES_DAYS):
         day = start + timedelta(days=offset)
-        for menu in MENUS:
+        for menu in menus:
             total = round(menu["daily"] * weekday_factor(menu, day.weekday()) * rng.uniform(0.85, 1.15))
             per_hour = defaultdict(int)
             for hour in rng.choices(HOURS, weights=_HOURLY[menu["hourly"]], k=total):
@@ -206,24 +206,24 @@ def build_hourly_sales(today: date) -> list[tuple[date, int, str, int]]:
     return rows
 
 
-def build_sales(today: date) -> list[tuple[date, str, int]]:
+def build_sales(today: date, menus: list[dict] = MENUS) -> list[tuple[date, str, int]]:
     """하루 × 메뉴별 판매 수량 (시간대별 판매의 합)."""
     daily: dict[tuple[date, str], int] = defaultdict(int)
-    for day, _, name, quantity in build_hourly_sales(today):
+    for day, _, name, quantity in build_hourly_sales(today, menus):
         daily[(day, name)] += quantity
     return [(day, name, quantity) for (day, name), quantity in daily.items()]
 
 
-def hourly_sales_csv(today: date) -> str:
+def hourly_sales_csv(today: date, menus: list[dict] = MENUS) -> str:
     """시간대별 판매 CSV (판매 업로드 형식 + 판매시간 컬럼. 서버 업로드는 판매시간을 무시하고 하루로 합친다)."""
     lines = ["판매일자,판매시간,메뉴명,판매수량"]
-    lines += [f"{day.isoformat()},{hour:02d}:00,{name},{qty}" for day, hour, name, qty in build_hourly_sales(today)]
+    lines += [f"{day.isoformat()},{hour:02d}:00,{name},{qty}" for day, hour, name, qty in build_hourly_sales(today, menus)]
     return "\n".join(lines) + "\n"
 
 
-def material_usage(sales: list[tuple[date, str, int]]) -> dict[str, Decimal]:
+def material_usage(sales: list[tuple[date, str, int]], menus: list[dict] = MENUS) -> dict[str, Decimal]:
     """판매 수량 × 레시피 = 품목별 총 사용량."""
-    recipe_of = {menu["name"]: menu["recipe"] for menu in MENUS}
+    recipe_of = {menu["name"]: menu["recipe"] for menu in menus}
     usage: dict[str, Decimal] = defaultdict(Decimal)
     for _, menu_name, quantity in sales:
         for product_name, per_unit in recipe_of[menu_name].items():
@@ -246,11 +246,11 @@ def _ensure_owner(db: Session, email: str, password: str, name: str, report: See
     return user
 
 
-def _ensure_store(db: Session, owner, report: SeedReport):
+def _ensure_store(db: Session, owner, report: SeedReport, store_name: str = STORE_NAME, address: str = STORE_ADDRESS):
     store = StoreService.get_by_owner(db, owner.id)
     if store is None:
         store = StoreService.create_store(
-            db, owner, StoreCreate(name=STORE_NAME, business_type="cafe", address=STORE_ADDRESS)
+            db, owner, StoreCreate(name=store_name, business_type="cafe", address=address)
         )
         report.add("매장", True)
         return store
@@ -258,7 +258,7 @@ def _ensure_store(db: Session, owner, report: SeedReport):
         raise SeedError(
             f"예전 데모 구성('{store.name}') 계정이라 그대로 둡니다. 새 구성은 새 이메일로 실행해주세요."
         )
-    if store.name != STORE_NAME:
+    if store.name != store_name:
         raise SeedError(
             f"이 계정에는 다른 매장('{store.name}')이 있어 데모 데이터를 넣지 않습니다. 데모 전용 계정을 사용해주세요."
         )
@@ -266,9 +266,9 @@ def _ensure_store(db: Session, owner, report: SeedReport):
     return store
 
 
-def _ensure_suppliers(db: Session, store_id: int, report: SeedReport) -> dict[str, int]:
+def _ensure_suppliers(db: Session, store_id: int, report: SeedReport, suppliers: list[dict] = SUPPLIERS) -> dict[str, int]:
     existing = {s.name: s.id for s in db.query(Supplier).filter(Supplier.store_id == store_id).all()}
-    for spec in SUPPLIERS:
+    for spec in suppliers:
         if spec["name"] in existing:
             report.add("거래처", False)
             continue
@@ -278,12 +278,14 @@ def _ensure_suppliers(db: Session, store_id: int, report: SeedReport) -> dict[st
     return existing
 
 
-def _ensure_products(db: Session, store_id: int, supplier_ids: dict[str, int], report: SeedReport) -> dict[str, Product]:
+def _ensure_products(
+    db: Session, store_id: int, supplier_ids: dict[str, int], report: SeedReport, product_specs: list[dict] = PRODUCTS
+) -> dict[str, Product]:
     existing = {
         p.name: p
         for p in db.query(Product).filter(Product.store_id == store_id, Product.is_active.is_(True)).all()
     }
-    for spec in PRODUCTS:
+    for spec in product_specs:
         if spec["name"] in existing:
             report.add("품목", False)
             continue
@@ -302,11 +304,13 @@ def _ensure_products(db: Session, store_id: int, supplier_ids: dict[str, int], r
     return existing
 
 
-def _ensure_menus(db: Session, store_id: int, products: dict[str, Product], report: SeedReport) -> None:
+def _ensure_menus(
+    db: Session, store_id: int, products: dict[str, Product], report: SeedReport, menus: list[dict] = MENUS
+) -> None:
     existing = {
         m.name for m in db.query(Menu.name).filter(Menu.store_id == store_id, Menu.is_active.is_(True)).all()
     }
-    for spec in MENUS:
+    for spec in menus:
         if spec["name"] in existing:
             report.add("메뉴", False)
             continue
@@ -318,7 +322,8 @@ def _ensure_menus(db: Session, store_id: int, products: dict[str, Product], repo
 
 
 def _seed_sales_and_stock(
-    db: Session, store_id: int, products: dict[str, Product], today: date, report: SeedReport
+    db: Session, store_id: int, products: dict[str, Product], today: date, report: SeedReport,
+    product_specs: list[dict] = PRODUCTS, menus: list[dict] = MENUS,
 ) -> None:
     """입고 → 14일 판매 업로드(재고 차감) → 마감 실사로 현재 재고 맞추기.
 
@@ -328,8 +333,8 @@ def _seed_sales_and_stock(
         report.add("판매·재고", False)
         return
 
-    sales = build_sales(today)
-    usage = material_usage(sales)
+    sales = build_sales(today, menus)
+    usage = material_usage(sales, menus)
     current = {
         pid: Decimal(qty)
         for pid, qty in db.query(Inventory.product_id, Inventory.quantity).filter(Inventory.store_id == store_id).all()
@@ -337,7 +342,7 @@ def _seed_sales_and_stock(
 
     # 1. 입고: 14일치 사용량 + 남길 재고만큼 묶음 단위로 (판매 차감에서 재고가 모자라지 않게)
     start = today - timedelta(days=SALES_DAYS - 1)
-    for spec in PRODUCTS:
+    for spec in product_specs:
         product = products[spec["name"]]
         need = usage.get(spec["name"], Decimal("0")) + spec["target"] - current.get(product.id, Decimal("0"))
         amount = _ceil_to_pack(need, spec["pack_size"])
@@ -350,13 +355,13 @@ def _seed_sales_and_stock(
     # 2. 판매: 실제 업로드와 같은 CSV 경로 (sales_uploads 이력 + SALE 재고 로그)
     #    시간대별 CSV 를 그대로 올린다 → 서버가 (메뉴, 날짜)로 합쳐서 저장 (판매시간 컬럼은 무시)
     result = SaleService.process_csv_upload(
-        db, store_id, f"demo_sales_{start:%Y%m%d}-{today:%Y%m%d}.csv", hourly_sales_csv(today)
+        db, store_id, f"demo_sales_{start:%Y%m%d}-{today:%Y%m%d}.csv", hourly_sales_csv(today, menus)
     )
     if not result["saved"]:
         raise SeedError(f"판매 업로드가 저장되지 않았습니다: {result['failures'][:3]}")
 
     # 3. 마감 실사: 현재 재고를 target 으로 (일부는 안전재고 미만)
-    for spec in PRODUCTS:
+    for spec in product_specs:
         InventoryService.stocktake(
             db, store_id,
             InventoryStocktake(product_id=products[spec["name"]].id, actual_quantity=spec["target"], notes="데모: 마감 실사"),
@@ -369,7 +374,10 @@ def _demo_explanation(label: str) -> dict:
     return {"factors": [{"feature": "demo", "label": label, "effect": None}], "cold_start": False}
 
 
-def _seed_drafts(db: Session, store_id: int, products: dict[str, Product], today: date, report: SeedReport) -> None:
+def _seed_drafts(
+    db: Session, store_id: int, products: dict[str, Product], today: date, report: SeedReport,
+    product_specs: list[dict] = PRODUCTS, menus: list[dict] = MENUS,
+) -> None:
     """발주 1건(ORDERED) + 오늘 발주 초안 1건(PENDING). 초안이 하나라도 있으면 건너뛴다."""
     if db.query(OrderDraft.id).filter(OrderDraft.store_id == store_id).first():
         report.add("발주·초안", False)
@@ -390,10 +398,10 @@ def _seed_drafts(db: Session, store_id: int, products: dict[str, Product], today
     OrderDraftService.approve_draft(db, store_id, ordered.id)
 
     # 2. 오늘 초안 (대기): 안전재고보다 적은 품목. 추천 수량 = 최근 7일 하루 평균 × (리드타임+1일) + 안전재고 - 현재 재고
-    recent = [row for row in build_sales(today) if row[0] > today - timedelta(days=7)]
-    daily = {name: amount / 7 for name, amount in material_usage(recent).items()}
+    recent = [row for row in build_sales(today, menus) if row[0] > today - timedelta(days=7)]
+    daily = {name: amount / 7 for name, amount in material_usage(recent, menus).items()}
     pending = OrderDraft(store_id=store_id, status="PENDING")
-    for spec in PRODUCTS:
+    for spec in product_specs:
         if spec["target"] >= spec["safety_stock"]:
             continue
         avg = daily.get(spec["name"], Decimal("0"))
@@ -413,17 +421,24 @@ def _seed_drafts(db: Session, store_id: int, products: dict[str, Product], today
     report.add("발주·초안", True)
 
 
-def seed_demo(db: Session, email: str, password: str, name: str = DEFAULT_OWNER_NAME, today: date | None = None) -> SeedReport:
-    """데모 데이터를 넣는다. 이미 있는 것은 건너뛴다. 결과 요약(SeedReport)을 돌려준다."""
+def seed_demo(
+    db: Session, email: str, password: str, name: str = DEFAULT_OWNER_NAME, today: date | None = None, *,
+    store_name: str = STORE_NAME, address: str = STORE_ADDRESS,
+    suppliers: list[dict] = SUPPLIERS, product_specs: list[dict] = PRODUCTS, menus: list[dict] = MENUS,
+) -> SeedReport:
+    """데모 데이터를 넣는다. 이미 있는 것은 건너뛴다. 결과 요약(SeedReport)을 돌려준다.
+
+    store_name·suppliers·product_specs·menus 는 샘플 계정 여러 개(seed_bulk.py, #195)에서 이름을 바꿔 넣을 때만 쓴다.
+    """
     today = today or today_kst()
     report = SeedReport()
     owner = _ensure_owner(db, email, password, name, report)
-    store = _ensure_store(db, owner, report)
-    supplier_ids = _ensure_suppliers(db, store.id, report)
-    products = _ensure_products(db, store.id, supplier_ids, report)
-    _ensure_menus(db, store.id, products, report)
-    _seed_sales_and_stock(db, store.id, products, today, report)
-    _seed_drafts(db, store.id, products, today, report)
+    store = _ensure_store(db, owner, report, store_name, address)
+    supplier_ids = _ensure_suppliers(db, store.id, report, suppliers)
+    products = _ensure_products(db, store.id, supplier_ids, report, product_specs)
+    _ensure_menus(db, store.id, products, report, menus)
+    _seed_sales_and_stock(db, store.id, products, today, report, product_specs, menus)
+    _seed_drafts(db, store.id, products, today, report, product_specs, menus)
     return report
 
 

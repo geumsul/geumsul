@@ -67,6 +67,8 @@ pytest tests/test_auth.py::test_login_and_me      # 테스트 하나
 ```powershell
 $env:DEMO_EMAIL="demo@example.com"; $env:DEMO_PASSWORD="..."; python -m scripts.seed_demo        # 데모 계정·매장·거래처·품목·메뉴·레시피 + 최근 14일 판매
 $env:DEMO_EMAIL="demo@example.com"; $env:DEMO_PASSWORD="..."; python -m scripts.fill_demo_sales  # 판매 없는 날짜만 채우기
+python -m scripts.seed_bulk --dry-run                                                             # 샘플 사장님 30명 예상 건수만 (DB 안 씀)
+$env:SAMPLE_PASSWORD="..."; python -m scripts.seed_bulk                                           # sample01~30@example.com 매장 30곳 + 일정·별칭·알림·초안 수정
 ```
 
 - 여러 번 실행해도 이미 있는 것은 건너뜁니다. 계정 정보는 환경변수나 인자로만 넘기고 코드에 적지 않습니다.
