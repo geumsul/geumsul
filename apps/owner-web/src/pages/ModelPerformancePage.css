@@ -60,6 +60,7 @@
 .perf-page .perf-legend i { width: 20px; height: 0; border-top: 3px solid #5b6b82; }
 .perf-page .perf-legend i.pred { border-top: 3px dashed #2873da; }
 .perf-page .perf-legend i.base { border-top: 2px dotted #a7b1be; }
+.perf-page .perf-legend .perf-legend-summary { color: #7a8697; font-weight: 500; padding-left: 16px; border-left: 1px solid #e3e8ee; }
 .perf-page .perf-legend small { margin-left: auto; color: #96a1af; font-size: 12px; font-weight: 500; }
 .perf-page .perf-chart-wrap { padding: 6px 16px 14px; }
 .perf-page .perf-chart { width: 100%; height: auto; display: block; }
