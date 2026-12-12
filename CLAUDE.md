@@ -9,10 +9,10 @@
 소상공인 재고관리 서비스. 판매 데이터로 수요를 예측해 **AI 발주 초안**을 만들고, 사장님이 수량을 고쳐 승인하면 실제 발주로 이어집니다. 모노레포 구성:
 
 - `server/`: FastAPI 백엔드.
-- `apps/owner-web/`: 사장님용 웹 (React + Vite + Tailwind). 화면은 전부 `src/App.tsx` 한 파일에 있고 데이터는 아직 전부 mock입니다. API 연동 현황은 `docs/integration-status.md`.
-- `ai-module/`: 수요예측(LightGBM/XGBoost), 규칙 기반 발주, 이상 발주 탐지(Isolation Forest) 예정. 폴더 뼈대만 있고 `requirements.txt`는 비어 있습니다.
+- `apps/owner-web/`: 사장님용 웹 (React + Vite + Tailwind). `src/App.tsx`는 진입점(로그인 → 매장 등록 → 대시보드)이고 화면은 `src/pages/*`, API 호출은 `src/api/*`에 있습니다. `VITE_USE_MOCK=true`(기본값)면 mock 데이터, `false`면 실제 서버로 요청합니다 (EC2 배포는 `false`). API 연동 현황은 `docs/integration-status.md`.
+- `ai-module/`: 수요예측 학습·비교(글로벌 LightGBM, 비교용 Prophet·기준선 naive_lag7)와 매일 예측 배치(`src/batch/daily_forecast.py`, compose 서비스 `ai-batch`). 학습 과정은 `docs/ai-training.md`.
 - `apps/mobile/`, `apps/admin-web/`: 빈 폴더입니다.
-- `docs/`: `integration-status.md`(프론트-백엔드 연동 현황표). `api-spec.md`, `db-schema.md`, `architecture.md`는 현재 빈 파일입니다.
+- `docs/`: `integration-status.md`(프론트-백엔드 연동 현황표), `db-schema.md`(테이블·마이그레이션 이력), `api-spec.md`(주요 API 그룹, 상세는 Swagger `/docs`), `architecture.md`(구성·데이터 흐름·매일 배치), `deploy-ec2.md`(EC2 배포·cron), `ai-training.md`(AI 학습).
 - `infra/`: 비어 있습니다.
 
 코드 주석, docstring, API 에러 메시지(`detail`), 문서는 **한국어**로 씁니다.
@@ -45,7 +45,7 @@ pytest tests/test_auth.py::test_login_and_me         # 테스트 하나
 
 - **DB / 마이그레이션**: DB는 로컬: Docker PostgreSQL / 테스트 서버: AWS RDS이고 (EC2는 `docker-compose.ec2.yml`을 겹쳐 실행) 스키마는 **Alembic**으로 관리합니다 (`server/alembic/versions/`). `main.py`에서 `create_all`은 쓰지 않습니다. `alembic/env.py`는 `alembic.ini`가 아니라 `.env`의 `DATABASE_URL`을 읽습니다. `config.py`가 `postgresql://` / `postgres://` 주소를 자동으로 `postgresql+psycopg://`(psycopg3)로 바꿔줍니다. `DATABASE_URL`을 print/log 하지 마세요 (비밀번호 노출).
 - **모델 등록**: 새 모델은 반드시 `app/models/__init__.py`에 import를 추가해야 합니다. 여기 없으면 Alembic autogenerate가 그 테이블을 **drop 하는 마이그레이션**을 만듭니다. `app/db/base.py`에는 `Base`만 두고 모델을 import하지 마세요 (순환 import).
-- **모델 스타일이 섞여 있음**: `User`, `Store`는 SQLAlchemy 2.0 `Mapped`/`mapped_column` 방식, 나머지 모델은 예전 `Column(...)` 방식입니다. 매장 소유 테이블은 모두 `store_id`로 `stores.id`에 FK가 걸려 있습니다 (`suppliers`는 `ON DELETE CASCADE`, 나머지는 `RESTRICT`).
+- **모델 스타일이 섞여 있음**: `User`, `Store`, `Menu`, `MenuRecipe`, `ModelVersion`, `Forecast`, `SalesUpload`, `MenuAlias`는 SQLAlchemy 2.0 `Mapped`/`mapped_column` 방식, 나머지 모델은 예전 `Column(...)` 방식입니다. 매장 소유 테이블은 모두 `store_id`로 `stores.id`에 FK가 걸려 있습니다 (`suppliers`는 `ON DELETE CASCADE`, 나머지는 `RESTRICT`).
 - **서비스 스타일**: 대부분 `XxxService` 클래스의 `@staticmethod`로 되어 있고 (`user_service`만 모듈 함수), 서비스 안에서 바로 `HTTPException`을 던집니다. 첫 인자로 `db: Session`, 그다음 `store_id`를 받습니다.
 - **라우팅**: `app/api/v1/router.py`가 엔드포인트 라우터를 모으고, `main.py`가 `/api/v1` 아래에 붙입니다. 새 엔드포인트 모듈은 `include_router` 한 줄이 필요합니다.
 - **의존성** (`app/api/deps.py`): 엔드포인트 인자로 `DbSession`, `CurrentUser`, `CurrentStore` 별칭을 씁니다.
@@ -69,7 +69,7 @@ pytest tests/test_auth.py::test_login_and_me         # 테스트 하나
 
 model → `app/models/__init__.py`에 등록 → `alembic revision --autogenerate -m "..."` 후 생성 파일 검토 → `alembic upgrade head` → schema → service → endpoint → `router.py`에 `include_router` → `tests/test_<feature>.py`
 
-(`server/README.md`의 6번 항목은 옛날 SQLite·`db/base.py` 등록 기준이라 이 순서와 다릅니다.)
+(`server/README.md`의 7번 항목도 이 순서와 같습니다.)
 
 ## Git 기본
 
@@ -80,7 +80,7 @@ model → `app/models/__init__.py`에 등록 → `alembic revision --autogenerat
 # 팀 규칙
 
 ## 팀 / 역할
-- 팀명: 금술(geumsul), 서비스명: 오더핏(OrderFit) — 소상공인 AI 자동발주 시스템 (현재 코드와 다름: 루트 `README.md` 제목은 "금솔")
+- 팀명: 금술(geumsul), 서비스명: 오더핏(OrderFit) — 소상공인 AI 자동발주 시스템
 - 문승범: PM·팀장, 서버/DB/배포 · 김동성: 백엔드 API · 김우종: AI 모델 · 이준규: 프론트
 - 사장님 화면은 웹(`apps/owner-web`) 먼저, 모바일 앱은 여유 있을 때
 
@@ -97,7 +97,7 @@ model → `app/models/__init__.py`에 등록 → `alembic revision --autogenerat
 - 커밋 전에 변경 요약을 보여주고 확인받을 것
 
 ## DB 규칙
-- DB: 로컬: Docker PostgreSQL / 테스트 서버: AWS RDS. 스키마 설계 기준 문서: docs/db-schema.md (현재 코드와 다름: `docs/db-schema.md`는 빈 파일. `.env.example`과 `config.py` 기본값은 아직 SQLite이고, `server/README.md`도 SQLite·`db/base.py` 등록 기준의 옛 내용)
+- DB: 로컬: Docker PostgreSQL / 테스트 서버: AWS RDS. 스키마 설계 기준 문서: docs/db-schema.md (현재 코드와 다름: `config.py`의 `DATABASE_URL` 기본값은 아직 SQLite. `.env.example`은 Docker PostgreSQL 기준)
 - 스키마 변경은 Alembic으로만. 개발/운영 DB에는 create_all 금지 (테스트의 in-memory SQLite는 예외). RDS에 SQL 클라이언트로 스키마 직접 수정 금지
 - 새 모델은 app/models/__init__.py에 등록 (app/db/base.py에 import하면 순환 import 발생)
 - 마이그레이션: alembic revision --autogenerate -m "설명" → 생성 파일 직접 검토 → alembic upgrade head

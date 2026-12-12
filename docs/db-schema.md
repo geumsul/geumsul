@@ -1,6 +1,6 @@
 # DB 스키마
 
-> 기준: `server/app/models/*` + Alembic head `e6a1c3f8b247` (2026-12-08 시점 코드)
+> 기준: `server/app/models/*` + Alembic head `620d3987a4cf` (2026-12-12 시점 코드)
 > 실제 DB는 PostgreSQL (로컬: Docker PostgreSQL / 테스트 서버: AWS RDS). 스키마 변경은 **Alembic으로만** 합니다.
 
 팀 DB 규칙과 다른 부분은 각 표에 **⚠️ 리팩터 예정**으로 표시하고, 맨 아래 [규칙과 다른 점](#규칙과-다른-점-리팩터-예정)에 모아 두었습니다.
@@ -25,6 +25,7 @@ menus 1 ── N sales                       (FK, ON DELETE RESTRICT — 메뉴 
 
 stores 1 ── N forecasts N ── 1 menus     (FK, ON DELETE RESTRICT — 메뉴 판매량 예측)
 stores 1 ── N store_events               (FK, ON DELETE RESTRICT — 매장 일정: 단체 주문·행사·휴무, #141)
+stores 1 ── N menu_aliases N ── 1 menus  (store FK RESTRICT, menu FK CASCADE — POS 메뉴 이름 별칭, #174)
 model_versions 1 ── N forecasts          (FK, ON DELETE RESTRICT, model_versions 는 매장과 무관한 전역 테이블)
 
 order_drafts 1 ── N order_draft_items 1 ── N order_draft_item_logs
@@ -36,7 +37,7 @@ orders 1 ── N order_items
 
 - 모든 테이블의 `id`: `integer` PK (자동 증가)
 - 시각 컬럼: `timestamptz` (`DateTime(timezone=True)`)
-- 모델 스타일: `users`, `stores`는 SQLAlchemy 2.0 `Mapped` 방식, 나머지는 `Column(...)` 방식
+- 모델 스타일: `users`, `stores`, `menus`, `menu_recipes`, `model_versions`, `forecasts`, `sales_uploads`, `menu_aliases`는 SQLAlchemy 2.0 `Mapped` 방식, 나머지는 `Column(...)` 방식
 - 길이를 지정하지 않은 `String`은 PostgreSQL에서 길이 제한 없는 `varchar`가 됩니다
 
 ---
@@ -328,6 +329,23 @@ orders 1 ── N order_items
 - index `(store_id, event_date)` — 초안 생성 때 기간 내 일정 조회
 - 초안 반영 순서: 휴무(그날 예측 0) → 행사(× 배율, 같은 날·분류는 곱함) → 단체 주문(+ 수량, 분류 안 메뉴에 예측 비율대로, 예측 없으면 똑같이)
 
+## menu_aliases — POS 메뉴 이름 별칭 (#174)
+
+POS에 찍히는 메뉴 이름(예: "아이스 아메리카노")을 오더핏 메뉴(예: "에스프레소 음료")에 연결합니다. 판매 업로드 때 메뉴명이 정확히 일치하지 않으면 별칭으로 찾습니다. **사장님이 확인한 연결만 저장**하고, AI 추천(`POST /menu-aliases/suggest`)은 자동 저장하지 않습니다.
+
+| 컬럼       | 타입         | NULL | 기본값       | 설명                                                    |
+| ---------- | ------------ | ---- | ------------ | ------------------------------------------------------- |
+| id         | integer      | N    |              | PK                                                      |
+| store_id   | integer      | N    |              | FK → `stores.id` **ON DELETE RESTRICT**                 |
+| menu_id    | integer      | N    |              | FK → `menus.id` **ON DELETE CASCADE**                   |
+| alias      | varchar(100) | N    |              | 사장님이 본 이름 그대로 (앞뒤 공백만 제거)              |
+| alias_key  | varchar(100) | N    |              | 비교용 키 (앞뒤 공백 제거 + 대소문자 무시)              |
+| created_at | timestamptz  | N    | `now()` (DB) |                                                         |
+
+- unique `uq_menu_aliases_store_id_alias_key`: `(store_id, alias_key)` — 매장 안에서 같은 별칭은 1개 (`"Americano "`와 `"americano"`는 같은 별칭)
+- index `store_id`, `menu_id`
+- 메뉴가 판매 중지(`is_active=false`)되면 그 별칭은 업로드 매칭에 쓰지 않습니다
+
 ---
 
 ## 마이그레이션 이력
@@ -353,7 +371,8 @@ orders 1 ── N order_items
 | 17   | `b7d2f4a9c613` | `order_draft_items.adjusted_base_quantity`·`previous_adjusted_quantity`, `order_draft_item_logs.change_type` 추가 (재생성 시 오래된 수정값 초기화) (#78) |
 | 18   | `c3e8a1f5d927` | `order_drafts` 매장당 PENDING 1개 부분 유니크 인덱스, 기존 중복 PENDING은 최신 1개만 남기고 `EXPIRED` (#79) |
 | 19   | `d4f9b2c6e815` | `order_items.lead_time` 추가 (발주 시점 리드타임, 기존 발주는 NULL) (#121) |
-| 20   | `e6a1c3f8b247` | `store_events` 테이블 추가 (매장 일정: 단체 주문·행사·휴무) (#141) — **현재 head** |
+| 20   | `e6a1c3f8b247` | `store_events` 테이블 추가 (매장 일정: 단체 주문·행사·휴무) (#141) |
+| 21   | `620d3987a4cf` | `menu_aliases` 테이블 추가 (POS 메뉴 이름 별칭) (#174, PR #178) — **현재 head** |
 
 ## 규칙과 다른 점 (리팩터 예정)
 
