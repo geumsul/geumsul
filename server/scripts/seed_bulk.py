@@ -16,6 +16,7 @@
     python -m scripts.seed_bulk --dry-run                      # DB 안 씀. 빈 DB 기준 테이블별 예상 건수만 출력
     $env:SAMPLE_PASSWORD="..."; python -m scripts.seed_bulk     # 대상 DB 에 넣기 (.env 의 DATABASE_URL, 주소는 출력 안 함)
     python -m scripts.seed_bulk --password "..." --count 5     # 앞에서 5개 계정만
+    python -m scripts.reset_sample_passwords                   # 샘플 계정 비밀번호만 새로 설정 (#197, SAMPLE_PASSWORD 또는 입력)
 """
 import argparse
 import copy
